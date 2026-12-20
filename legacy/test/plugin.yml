@@ -1,0 +1,6 @@
+name: StackProbe
+main: test.StackProbe
+version: '1'
+api-version: '1.21'
+depend: [Slimefun]
+softdepend: [SlimefunLegacyTranslation]
