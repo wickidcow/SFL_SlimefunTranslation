@@ -7,3 +7,7 @@ commands:
   sft:
     description: Look up registered Slimefun Legacy names and lore
     usage: /sft <status|item_id>
+permissions:
+  sft.inventory:
+    description: Enable experimental Paper 26.3 inventory translation at login
+    default: false

@@ -8,6 +8,7 @@ Use JDK 25 and absolute paths to a prepared Paper 26.3 installation and the matc
 
 ```bash
 export PAPER_LIBS=/path/to/paper/libraries
+export PAPER_JAR=/path/to/paper/versions/26.3/paper-26.3.jar
 export LEGACY_JAR=/path/to/plugins/Slimefun.jar
 bash legacy/build.sh
 ```
@@ -23,15 +24,23 @@ The generated `plugins/SlimefunLegacyTranslation/reference.json` contains plain 
 ```json
 {
   "REINFORCED_ALLOY_INGOT": {
-    "name": "Reinforced Alloy Ingot"
+    "name": "Reinforced Alloy Bar"
   }
 }
 ```
 
-Omitted fields retain registered text. Lore is an array of strings. Lookups print up to 40 lore lines in chat. These are template lookups, never live charge, ownership or stored contents. No inventory tooltip translation is enabled. This build has no inventory listeners, packet handlers, item repair, or storage migration.
+Omitted fields retain registered text. Lore is an array of strings. Lookups print up to 40 lore lines in chat. These are template lookups, never live charge, ownership or stored contents.
+
+## Inventory preview on Paper 26.3
+
+This development build targets the native Paper 26.3 server classes. Start on a disposable server. Grant `sft.inventory` to a test player and reconnect in survival after the log reports English inventory overrides ready. The permission defaults to false, including for operators. Remove the permission and reconnect to stop the preview. No changed entries in `en.json` means no handler. This is an English override catalog, not automatic machine translation.
+
+The outbound handler reads the Legacy ID and requires matching material and original custom name. It sends a detached display copy for full contents, slot, cursor and player inventory updates. It skips renamed items. A changed lore length requires a complete match to the registered lore. For same-length translations, each line must match its registered position. Live counters that differ and appended lines stay intact. Avoid overriding variable lines even if their current value happens to match the default. Use plain text, up to 256 characters per field and 64 lore lines. Replacement text uses the root style, so complex formatting may differ.
+
+Only survival is enabled. On a mode change the plugin suspends rendering and refreshes both the open inventory and underlying player slots. No inbound packet translation, database changes or item migration. The server still sees original stacks. Display changes can affect client click predictions and cause resyncs. Live client testing is required before deployment, especially shift clicks, creative transitions, reconnects, Geyser, ViaVersion, other packet plugins and high player counts.
 
 ## Repeatable test on an isolated server
 
-Run `bash legacy/build.sh probe`. Install StackProbe.jar only in the disposable fixture. Boot with Legacy and the probe, then with Translation added, then with Translation removed. Retain the probe data folder. Wait for PASS before each shutdown. Check that the middle boot reports translation=true, catalog completion with no skips, and expected English text. Expect three MERGED lines on each subsequent boot.
+Run `bash legacy/build.sh probe`. Install StackProbe.jar only in the disposable fixture. Copy `legacy/test/en.json` to `plugins/SlimefunLegacyTranslation/en.json` there. Boot with Legacy and the probe, then with Translation added, then with Translation removed. Retain the probe data folder. Wait for PASS before each shutdown. Check that the middle boot reports translation=true, two inventory overrides, packet and codec PASS, and the 110000-stack load check. Expect three MERGED lines on each subsequent boot.
 
-The probe compares serialized registered templates within each boot, then compares three representative items across boots and merges each pair in a temporary inventory. It does not test player crafting, creative clicks, third-party storage, or load. Keep packet rendering disabled until those paths have independent regression coverage.
+The probe compares serialized registered templates within each boot and merges three representative pairs across boots in a temporary inventory. It uses an embedded Netty channel and Paper's full inventory codec. The synthetic load check exercises rendering on a worker thread, without real players or a network. It does not measure production TPS.

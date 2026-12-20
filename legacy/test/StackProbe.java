@@ -23,7 +23,7 @@ public final class StackProbe extends JavaPlugin {
             } catch (Exception ex) {
                 throw new IllegalStateException("Stack probe failed", ex);
             }
-        }, 240);
+        }, 320);
     }
 
     private void check() throws Exception {
@@ -31,6 +31,7 @@ public final class StackProbe extends JavaPlugin {
         if (active) {
             Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "sft status");
             Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "sft REINFORCED_ALLOY_INGOT");
+            PacketProbe.check();
         }
         int checked = 0;
         for (var item : Slimefun.getRegistry().getAllSlimefunItems()) {

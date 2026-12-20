@@ -1,0 +1,128 @@
+package dev.albionmc.translation;
+
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
+import java.util.*;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.*;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.level.GameType;
+import static net.minecraft.core.component.DataComponents.*;
+
+/** One outbound handler per connection. Never consult Bukkit or inventories on Netty. */
+final class InventoryView extends ChannelOutboundHandlerAdapter {
+    record Rule(Item type, Component original, Component name, List<Component> before, List<Component> after) {
+        static Rule build(ItemStack base, String name, List<String> lore) {
+            Component original = base.get(CUSTOM_NAME);
+            if (original == null || name.isBlank() || name.length() > 256 || lore.size() > 64
+                    || lore.stream().anyMatch(s -> s.length() > 256)) return null;
+            var before = base.getOrDefault(LORE, ItemLore.EMPTY).lines();
+            var after = new ArrayList<Component>();
+            for (int i = 0; i < lore.size(); i++) {
+                after.add(i < before.size() ? replace(before.get(i), lore.get(i)) : Component.literal(lore.get(i)));
+            }
+            return new Rule(base.getItem(), original, replace(original, name), List.copyOf(before), List.copyOf(after));
+        }
+
+        private static Component replace(Component source, String text) {
+            return source.getString().equals(text) ? source : Component.literal(text).setStyle(source.getStyle());
+        }
+
+        ItemStack apply(ItemStack input) {
+            if (input.getItem() != type || !original.equals(input.get(CUSTOM_NAME))) return input;
+            var lines = input.getOrDefault(LORE, ItemLore.EMPTY).lines();
+            List<Component> updated = null;
+            if (!before.equals(after)) {
+                if (lines.equals(before)) {
+                    updated = after;
+                } else if (before.size() == after.size() && lines.size() >= before.size()) {
+                    // Preserve charge, counters and third-party lines verbatim.
+                    for (int i = 0; i < before.size(); i++) {
+                        if (before.get(i).equals(lines.get(i)) && !before.get(i).equals(after.get(i))) {
+                            if (updated == null) updated = new ArrayList<>(lines);
+                            updated.set(i, after.get(i));
+                        }
+                    }
+                }
+            }
+            if (updated == null && name == original) return input;
+            ItemStack copy = input.copy();
+            if (name != original) copy.set(CUSTOM_NAME, name);
+            if (updated != null) copy.set(LORE, new ItemLore(updated));
+            return copy;
+        }
+    }
+
+    private final String key;
+    private final Map<String, Rule> rules;
+    private boolean survival;
+    volatile boolean suspended;
+    volatile boolean failed;
+
+    InventoryView(String key, Map<String, Rule> rules, boolean survival) {
+        this.key = key;
+        this.rules = rules;
+        this.survival = survival;
+    }
+
+    private ItemStack render(ItemStack stack) {
+        if (stack.isEmpty()) return stack;
+        var data = stack.get(CUSTOM_DATA);
+        if (data == null) return stack;
+        var values = data.getUnsafe().getCompound("PublicBukkitValues").orElse(null);
+        if (values == null) return stack;
+        var rule = rules.get(values.getStringOr(key, ""));
+        return rule == null ? stack : rule.apply(stack);
+    }
+
+    private Object project(Object msg) {
+        if (msg instanceof ClientboundGameEventPacket game && game.getEvent() == ClientboundGameEventPacket.CHANGE_GAME_MODE)
+            survival = game.getParam() == GameType.SURVIVAL.getId();
+        if (msg instanceof ClientboundRespawnPacket respawn)
+            survival = respawn.commonPlayerSpawnInfo().gameType() == GameType.SURVIVAL;
+        if (!survival || suspended) return msg;
+        if (msg instanceof ClientboundContainerSetSlotPacket p) {
+            var item = render(p.getItem());
+            if (item != p.getItem()) return new ClientboundContainerSetSlotPacket(p.getContainerId(), p.getStateId(), p.getSlot(), item);
+        } else if (msg instanceof ClientboundSetCursorItemPacket p) {
+            var item = render(p.contents());
+            if (item != p.contents()) return new ClientboundSetCursorItemPacket(item);
+        } else if (msg instanceof ClientboundSetPlayerInventoryPacket p) {
+            var item = render(p.contents());
+            if (item != p.contents()) return new ClientboundSetPlayerInventoryPacket(p.slot(), item);
+        } else if (msg instanceof ClientboundContainerSetContentPacket p) {
+            List<ItemStack> items = null;
+            for (int i = 0; i < p.items().size(); i++) {
+                var old = p.items().get(i);
+                var item = render(old);
+                if (item != old) {
+                    if (items == null) items = new ArrayList<>(p.items());
+                    items.set(i, item);
+                }
+            }
+            var cursor = render(p.carriedItem());
+            if (items != null || cursor != p.carriedItem())
+                return new ClientboundContainerSetContentPacket(p.containerId(), p.stateId(),
+                        items == null ? p.items() : items, cursor);
+        }
+        return msg;
+    }
+
+    @Override
+    public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+        Object out = msg;
+        if (!failed) {
+            try {
+                out = project(msg);
+            } catch (RuntimeException | LinkageError ex) {
+                failed = true;
+                System.getLogger("SlimefunLegacyTranslation").log(System.Logger.Level.WARNING,
+                        "Inventory rendering disabled for this connection", ex);
+            }
+        }
+        ctx.write(out, promise);
+    }
+}

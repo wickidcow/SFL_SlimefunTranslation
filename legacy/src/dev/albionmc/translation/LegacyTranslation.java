@@ -8,6 +8,17 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 public final class LegacyTranslation extends JavaPlugin {
     private Catalog catalog;
+    private InventorySessions sessions;
+
+    void startViews(java.util.Map<String, Catalog.Text> source, java.util.Map<String, Catalog.Text> english) {
+        sessions = new InventorySessions(this);
+        sessions.prepare(source, english);
+    }
+
+    @Override
+    public void onDisable() {
+        if (sessions != null) sessions.close();
+    }
 
     @Override
     public void onEnable() {

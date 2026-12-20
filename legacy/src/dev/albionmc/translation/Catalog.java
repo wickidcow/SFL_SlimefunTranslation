@@ -15,7 +15,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.scheduler.BukkitRunnable;
 
 final class Catalog extends BukkitRunnable {
-    private record Text(String name, List<String> lore) {}
+    record Text(String name, List<String> lore) {}
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
     private final LegacyTranslation plugin;
     private final Map<String, Text> source = new HashMap<>();
@@ -86,6 +86,9 @@ final class Catalog extends BukkitRunnable {
         english = Map.copyOf(result);
         status = summary;
         plugin.getLogger().info(summary);
+        if (plugin.isEnabled() && "26.3".equals(org.bukkit.Bukkit.getMinecraftVersion())) {
+            plugin.getServer().getScheduler().runTask(plugin, () -> plugin.startViews(source, english));
+        }
     }
 
     void show(CommandSender sender, String id) {
