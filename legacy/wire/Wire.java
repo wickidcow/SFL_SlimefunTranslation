@@ -41,18 +41,19 @@ public final class Wire extends JavaPlugin implements Listener {
     }
 
     private final String name = "SftWireTest";
-    private CraftPlayer player;
+    CraftPlayer player;
     private io.netty.channel.Channel channel;
     private boolean modeSeen;
     private boolean watchCreative;
-    private org.bukkit.inventory.ItemStack template;
+    org.bukkit.inventory.ItemStack template;
     private DataInputStream in;
     private OutputStream out;
     private ProtocolInfo<?> rx, tx;
     private int state, marker;
     private HashedPatchMap.HashGenerator hashes;
-    private boolean active;
-    private final ItemStack[] slots = new ItemStack[46];
+    boolean active;
+    private final ItemStack[] slots = new ItemStack[90];
+    private int window;
     private ItemStack cursor = ItemStack.EMPTY;
 
     @Override public void onEnable() {
@@ -164,7 +165,7 @@ public final class Wire extends JavaPlugin implements Listener {
         getLogger().info("WIRE LOGIN " + name);
     }
 
-    private void main(Runnable op) throws Exception {
+    void main(Runnable op) throws Exception {
         var done = new CompletableFuture<Void>();
         Bukkit.getScheduler().runTask(this, () -> {
             try { op.run(); done.complete(null); }
@@ -173,7 +174,7 @@ public final class Wire extends JavaPlugin implements Listener {
         done.get(6, TimeUnit.SECONDS);
     }
 
-    private void sync() throws Exception {
+    void sync() throws Exception {
         int id = ++marker;
         main(() -> player.getHandle().connection.send(new ClientboundPingPacket(id)));
         while (true) {
@@ -185,12 +186,13 @@ public final class Wire extends JavaPlugin implements Listener {
                 modeSeen = true;
             }
             if (p instanceof ClientboundPingPacket ping && ping.getId() == id) return;
-            if (p instanceof ClientboundContainerSetContentPacket c && c.containerId() == 0) {
+            if (p instanceof ClientboundContainerSetContentPacket c) {
+                window = c.containerId();
                 state = c.stateId();
                 cursor = c.carriedItem();
                 for (int i = 0; i < c.items().size(); i++) slots[i] = c.items().get(i);
             }
-            if (p instanceof ClientboundContainerSetSlotPacket s && s.getContainerId() == 0) {
+            if (p instanceof ClientboundContainerSetSlotPacket s && s.getContainerId() == window) {
                 state = s.getStateId();
                 slots[s.getSlot()] = s.getItem();
             }
@@ -206,7 +208,7 @@ public final class Wire extends JavaPlugin implements Listener {
             changed.put(pos, HashedStack.create(slots[pos], hashes));
         }
         cursor = carry == 0 ? ItemStack.EMPTY : sample.copyWithCount(carry);
-        send(new ServerboundContainerClickPacket(0, state, (short)slot, (byte)button, input,
+        send(new ServerboundContainerClickPacket(window, state, (short)slot, (byte)button, input,
                 changed, HashedStack.create(cursor, hashes)));
         sync();
         sync();
@@ -238,7 +240,7 @@ public final class Wire extends JavaPlugin implements Listener {
         getLogger().info("WIRE PASS " + label);
     }
 
-    private void validate(org.bukkit.inventory.ItemStack item, int count, String stage) {
+    void validate(org.bukkit.inventory.ItemStack item, int count, String stage) {
         if (count == 0) {
             require(item == null || item.isEmpty(), stage + " unexpected " + item);
             return;
@@ -282,6 +284,53 @@ public final class Wire extends JavaPlugin implements Listener {
         getLogger().info("WIRE PASS blocked recipe");
     }
 
+    void roundTrip(org.bukkit.inventory.Inventory inv, int amount, String label) throws Exception {
+        main(() -> {
+            if (inv.getHolder() instanceof io.github.thebusybiscuit.slimefun4.api.player.PlayerBackpack bag) {
+                var bp = (io.github.thebusybiscuit.slimefun4.implementation.items.backpacks.SlimefunBackpack)
+                        io.github.thebusybiscuit.slimefun4.api.items.SlimefunItem.getById("SMALL_BACKPACK");
+                if (bp.hasResearch()) io.github.thebusybiscuit.slimefun4.api.player.PlayerProfile.find(player)
+                        .orElseThrow().setResearched(bp.getResearch(), true);
+                require(bp.canUse(player, false), "fixture cannot use backpack");
+                var item = bp.getItem().clone();
+                io.github.thebusybiscuit.slimefun4.api.player.PlayerBackpack.bindItem(item, bag);
+                player.getInventory().setItemInMainHand(item);
+                io.github.thebusybiscuit.slimefun4.implementation.Slimefun.getBackpackListener()
+                        .openBackpack(player, player.getInventory().getItemInMainHand(), bp);
+            } else player.openInventory(inv);
+        });
+        for (int i = 0; i < 12; i++) sync();
+        sync();
+        sync();
+        require(window > 0, label + " missing container");
+        main(() -> {
+            var top = player.getOpenInventory().getTopInventory();
+            if (inv.getHolder() instanceof io.github.thebusybiscuit.slimefun4.api.player.PlayerBackpack bag) {
+                require(top.getHolder() instanceof io.github.thebusybiscuit.slimefun4.api.player.PlayerBackpack actual
+                        && bag.getUniqueId().equals(actual.getUniqueId()), "wrong backpack identity");
+            }
+            validate(top.getItem(0), amount, label + " initial");
+        });
+        sample = slots[0];
+        visible(sample, active);
+        require(sample.getCount() == amount, label + " display amount");
+        click(0, 0, ContainerInput.PICKUP, amount, 0, 0);
+        main(() -> {
+            validate(player.getOpenInventory().getTopInventory().getItem(0), 0, label + " source");
+            validate(player.getItemOnCursor(), amount, label + " cursor");
+        });
+        visible(cursor, active);
+        click(0, 0, ContainerInput.PICKUP, 0, 0, amount);
+        main(() -> {
+            validate(player.getOpenInventory().getTopInventory().getItem(0), amount, label + " restored");
+            validate(player.getItemOnCursor(), 0, label + " empty cursor");
+            player.closeInventory();
+        });
+        sync();
+        sync();
+        getLogger().info("STORAGE PASS " + label);
+    }
+
     private void exercise() throws Exception {
         if (active) {
             boolean ready = false;
@@ -290,6 +339,13 @@ public final class Wire extends JavaPlugin implements Listener {
                 ready = channel.pipeline().get("sft_english") != null;
             }
             require(ready, "missing outbound handler");
+        }
+        if (Boolean.getBoolean("sft.storage")) {
+            main(() -> measuring = true);
+            Class.forName("test.Storage").getDeclaredMethod("run", Wire.class).invoke(null, this);
+            main(this::reportTicks);
+            getLogger().info("STORAGE COMPLETE translation=" + active);
+            return;
         }
         if (Boolean.getBoolean("sft.resume")) {
             main(player::updateInventory);
@@ -395,12 +451,14 @@ public final class Wire extends JavaPlugin implements Listener {
         visible(cursor, active);
         click(13, 0, ContainerInput.PICKUP, 0, 13, 1);
         verify("survival restored", 0, 0, 10, 6, 12, 1, 13, 1);
-        main(() -> {
-            measuring = false;
-            Collections.sort(ticks);
-            getLogger().info("WIRE ticks=" + ticks.size() + " p95ms=" + ticks.get((int)(ticks.size()*0.95))
-                    + " maxms=" + ticks.getLast() + " over50ms=" + ticks.stream().filter(t -> t > 50).count());
-        });
+        main(this::reportTicks);
         getLogger().info("WIRE COMPLETE translation=" + active);
+    }
+
+    private void reportTicks() {
+        measuring = false;
+        Collections.sort(ticks);
+        getLogger().info("WIRE ticks=" + ticks.size() + " p95ms=" + ticks.get((int)(ticks.size()*0.95))
+                + " maxms=" + ticks.getLast() + " over50ms=" + ticks.stream().filter(t -> t > 50).count());
     }
 }

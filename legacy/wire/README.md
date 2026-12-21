@@ -19,3 +19,5 @@ Paper 26.3 build 273, Legacy 4.1.83, JDK 25, three active processors, 1300 MB ma
 | Translation restored | 8 + 4 = 12 | 86 | 7.12 ms | 15.26 ms | 0 |
 
 Both runs passed normal and blocked crafting, shift crafting into an existing stack, shift transfer, even and one-per-slot dragging, merging, three creative round trips with a slot echo and one transition while holding an item. The test normalizes count on a clone and compares both similarity and serialized bytes. The short tick samples do not establish a performance difference. No real game UI, Geyser, ViaVersion, addon storage or multiplayer load was involved. External login discovery and Paper version checks could not reach the internet in the offline fixture.
+
+The [storage test and results](STORAGE.md) cover a bound backpack, Cargo, placed Quantum Storage and QuickShop stock across restarts.
