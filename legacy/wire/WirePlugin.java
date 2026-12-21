@@ -37,6 +37,15 @@ public final class WirePlugin extends JavaPlugin implements Listener {
     @Override public void onEnable() {
         if (!Boolean.getBoolean("sft.disposable") || !Bukkit.getIp().equals("127.0.0.1")
                 || Bukkit.getOnlineMode() || !Bukkit.getOnlinePlayers().isEmpty()) return;
+        String phase = System.getProperty("sft.essentials");
+        if (phase != null && (!Set.of("buy", "sell", "verify").contains(phase)
+                || phase.equals("buy") == Boolean.getBoolean("sft.readback")
+                || System.getProperty("sft.bridge") != null || group || !Boolean.getBoolean("sft.storage")
+                || !Boolean.getBoolean("sft.payments") || Boolean.getBoolean("sft.allStorage")
+                || Boolean.getBoolean("sft.cargo") || !Bukkit.hasWhitelist()
+                || !Bukkit.getPluginManager().isPluginEnabled("Essentials")
+                || Bukkit.getPluginManager().getPlugin("SftTestLedger") != null))
+            throw new IllegalStateException("Requires isolated Essentials payment fixture");
         Bukkit.getPluginManager().registerEvents(this, this);
         active = Bukkit.getPluginManager().isPluginEnabled("SlimefunLegacyTranslation");
         Bukkit.getScheduler().runTaskLater(this, () -> {
@@ -54,6 +63,8 @@ public final class WirePlugin extends JavaPlugin implements Listener {
             Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
                 try {
                     String role = System.getProperty("sft.bridge");
+                    if ("buy".equals(System.getProperty("sft.essentials")))
+                        new Wire(this, "SftMerchant", template, false).connect(port, registry, null, -1);
                     if (role != null) Bridge.run(new Wire(this, "SftWireTest", template, active), registry, role);
                     else if (group) new Group(this, template, active).run(port, registry);
                     else new Wire(this, "SftWireTest", template, active).connect(port, registry, null, -1);

@@ -133,3 +133,24 @@ The combined storage and payment test above used a fresh column at x=8 on 26.4.1
 The [closed database comparisons](STORAGE.md#matching-fresh-and-restarted-quantum-controls-december-21-2026) include a separate control that never ran Translation. All paired snapshots matched. A two-byte change to the Quantum display count after the first restart occurred with and without Translation. The reserve and physical output remained 16 and 64 in every snapshot.
 
 On a separate fresh Paper 26.4.1 world, the automatic Cargo procedure at Y=147 delivered 3,216 items across a chunk boundary. The manager recorded 201 attempts, 16 rejected inserts and 44 release cycles. Counts and normalized bytes passed on all four lanes and both restart checks, with six cycles observed on removal and 14 on restoration. The first barrel retained all 768 items through four locale changes on each enabled boot. The 405 measured ticks had p95 3.61 ms, p99 6.07 ms and a maximum of 37.70 ms.
+
+### Persistent economy and longer load control, December 21, 2026
+
+The [persistent economy procedure](ECONOMY.md) verified a QuickShop purchase on the installed boot, sale back after removing Translation and final readback after restoring it. It checked both EssentialsX account files after each shutdown. The additional code runs only in the separate test tools. The preview SHA-256 stayed unchanged.
+
+For the longer run use the full-bundle setup above in a fresh flat world with the same corrected preview, master core and r163 archive. Leave the economy fixtures out of this separate test. Use `-Dsft.rounds=12000` on both boots alongside the disposable, group and fullBundle flags. Keep all other settings unchanged. Run installed first and save the log after shutdown, then remove only Translation, restart and save the control log. Check the stopped server's plugins directory with both logs. The checker verifies every addon checksum, both sets of enable and disable events, matching versions, catalog readiness before login, elapsed time, all ten tick milestones and exact snapshot totals.
+
+```sh
+python3 legacy/test/check-bundle.py "$BUNDLE" "$PLUGINS" installed.log \
+  --sha256 00e5c0a6f8508f0ed51996c52135197124caa2f400840944486587a58f3ba984 \
+  --minecraft 26.4.1 --load-control removed.log --rounds 12000
+```
+
+| Translation | Ticks | Seconds | p95 ms | p99 ms | Max ms | Over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Installed | 12,019 | 600.925 | 4.69 | 10.16 | 164.34 | 7 |
+| Removed | 12,005 | 600.223 | 4.27 | 8.53 | 84.96 | 3 |
+
+All 45 addons matched the r163 archive and both logs. The installed server prepared 10,923 entries, zero skips, three catalogs and 99 English rules before login. Each boot verified 96,000 snapshots and 5,184,000 displayed stacks. The subsequent 160 individual clicks and ten contested pickups per boot preserved the 1,485 shared items, normalized metadata and personal inventory bytes. Each contested pickup had one winner. The offline fixtures reported unavailable profile services on both boots.
+
+Both measured refresh windows averaged approximately 20 TPS. The installed window had higher tail latency and four more ticks over budget. The largest logged JVM safepoints in the approximate measurement windows were 52.54 ms installed and 37.22 ms removed. Those pauses alone cannot explain the longest ticks. This single ordered comparison does not isolate the cause. Repeat on the release candidates with reversed boot order and profile the long ticks before drawing production conclusions.

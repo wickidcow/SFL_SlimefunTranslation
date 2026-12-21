@@ -1,4 +1,4 @@
-"""Verify one isolated full-stack catalog run after clean shutdown."""
+"""Verify a full-stack catalog run or paired load test after clean shutdown."""
 import argparse
 import hashlib
 import json
@@ -16,7 +16,10 @@ parser.add_argument("plugins", type=Path)
 parser.add_argument("log", type=Path)
 parser.add_argument("--sha256", required=True)
 parser.add_argument("--minecraft", choices=["26.3", "26.4", "26.4.1"])
-parser.add_argument("--synthetic", action="store_true", help="Require the full per-ID test catalog")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--load-control", type=Path, help="Removed log to pair with the installed load log")
+parser.add_argument("--rounds", type=int, help="Expected number of refreshes per client in load mode")
+mode.add_argument("--synthetic", action="store_true", help="Require the full per-ID test catalog")
 args = parser.parse_args()
 
 
@@ -28,12 +31,9 @@ def require(ok, message):
 require(hashlib.sha256(args.bundle.read_bytes()).hexdigest() == args.sha256, "Bundle checksum mismatch")
 with zipfile.ZipFile(args.bundle) as archive:
     manifest = json.loads(archive.read("SF_ADDON_MANIFEST.json"))
-log = args.log.read_text(encoding="utf-8", errors="replace")
-if args.minecraft:
-    require(re.findall(r"Loading Paper [^\n]+ for Minecraft ([0-9.]+)", log) == [args.minecraft],
-            "Incorrect or multiple Paper versions")
-require(log.count("Stopping server") == 1 and log.count("All RegionFile I/O tasks to complete") == 1,
-        "Expected a single clean shutdown")
+require(args.load_control or args.rounds is None, "--rounds requires --load-control")
+if args.load_control:
+    require(args.minecraft and args.rounds, "Paired load verification requires --minecraft and --rounds")
 names = set()
 for addon in manifest["addons"]:
     filename = addon["jar"]
@@ -47,13 +47,45 @@ for addon in manifest["addons"]:
     name = match[1]
     require(name not in names, f"Duplicate addon {name}")
     names.add(name)
-    for action in ("Enabling", "Disabling"):
-        require(log.count(f"{action} {name} v") == 1, f"Expected one {action} for {name}")
 require(len(names) == 45, "Expected all 45 addons")
-for line in log.splitlines():
-    if " ERROR]:" in line and "PaperVersionFetcher" not in line and "Cannot fetch version info" not in line:
-        raise SystemExit(line)
-    require("CATALOG FAIL" not in line and "generated an exception" not in line, line)
+
+
+def read_log(path):
+    log = path.read_text(encoding="utf-8", errors="replace")
+    if args.minecraft:
+        require(re.findall(r"Loading Paper [^\n]+ for Minecraft ([0-9.]+)", log) == [args.minecraft],
+                f"{path}: incorrect or multiple Paper versions")
+    require(log.count("Stopping server") == 1 and log.count("All RegionFile I/O tasks to complete") == 1,
+            f"{path}: expected a single clean shutdown")
+    for name in names:
+        for action in ("Enabling", "Disabling"):
+            require(log.count(f"{action} {name} v") == 1, f"{path}: expected one {action} for {name}")
+    for line in log.splitlines():
+        if "ERROR]:" in line and "PaperVersionFetcher" not in line and "Cannot fetch version info" not in line:
+            raise SystemExit(line)
+        require("CATALOG FAIL" not in line and "generated an exception" not in line, line)
+    return log
+
+
+log = read_log(args.log)
+if args.load_control:
+    control = read_log(args.load_control)
+    for name in names | {"Slimefun", "TranslationWireTest"}:
+        pattern = rf"Enabling {re.escape(name)} v(.+)$"
+        versions = re.findall(pattern, log, re.M)
+        require(len(versions) == 1 and versions == re.findall(pattern, control, re.M),
+                f"Different or missing version of {name}")
+    counts = re.findall(r" (\d+) registered entries, 0 skipped,", log)
+    require(len(counts) == 1 and f"Current registry size: {counts[0]}\n" in log,
+            "Incomplete load catalog")
+    require("English inventory overrides ready:" in log.partition("WIRE LOGIN ")[0],
+            "Clients connected before catalog was ready")
+    subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / "wire/check-runs.py"),
+                    "load", args.minecraft, str(args.load_control), str(args.log),
+                    "--rounds", str(args.rounds)], check=True)
+    print(f"PASS r{manifest['bundle_revision']} addons={len(names)} templates={counts[0]} rounds={args.rounds}")
+    sys.exit(0)
+
 summary = re.findall(r"CATALOG PASS checked=(\d+) rendered=(\d+) failures=0", log)
 require(len(summary) == 1, "Expected one successful packet audit")
 count, changed = summary[0]

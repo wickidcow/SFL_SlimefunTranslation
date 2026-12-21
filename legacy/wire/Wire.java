@@ -69,6 +69,10 @@ final class Wire {
             out = socket.getOutputStream();
             registries = registry;
             login(port, registry);
+            if ("SftMerchant".equals(name)) {
+                for (int i = 0; i < 10; i++) sync();
+                return;
+            }
             if (group == null) exercise();
             else group.exercise(this, index);
         }
@@ -312,6 +316,26 @@ final class Wire {
             require(stack.getType() == Material.GRANITE && stack.getAmount() == 1, "ingredient recovery");
         });
         if (!clientOnly()) getLogger().info("WIRE PASS blocked recipe");
+    }
+
+    void paidPickup(int index) throws Exception {
+        sync(true);
+        int slot = index < 9 ? 36 + index : index;
+        require(window == 0 && cursor.isEmpty() && slots[slot].getCount() == 3, "buyer inventory");
+        sample = slots[slot];
+        visible(sample, active);
+        click(slot, 0, ContainerInput.PICKUP, 3, slot, 0);
+        main(() -> {
+            validate(player.getInventory().getItem(index), 0, "paid pickup");
+            validate(player.getItemOnCursor(), 3, "paid cursor");
+        });
+        visible(cursor, active);
+        click(slot, 0, ContainerInput.PICKUP, 0, slot, 3);
+        main(() -> {
+            validate(player.getInventory().getItem(index), 3, "paid return");
+            validate(player.getItemOnCursor(), 0, "paid cursor returned");
+        });
+        getLogger().info("STORAGE PASS buyer pickup");
     }
 
     void roundTrip(org.bukkit.inventory.Inventory inv, int amount, String label) throws Exception {

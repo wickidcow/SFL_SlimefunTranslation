@@ -23,6 +23,8 @@ final class Storage {
     private final Wire w;
     private final boolean payments = Boolean.getBoolean("sft.payments");
     private static final UUID SELLER = UUID.fromString("97707ad2-8e33-4318-9c6d-40f8e67a1571");
+    private static final UUID MERCHANT = UUID.fromString("853a7085-e41b-3d59-be44-411edf1bb6a0");
+    private final String phase = System.getProperty("sft.essentials");
     private final int x = Integer.getInteger("sft.storageX", 2);
     private final boolean resume = Boolean.getBoolean("sft.readback");
     private World world;
@@ -245,6 +247,82 @@ final class Storage {
         });
     }
 
+    // Require both real Vault balances and all eight items before and after each phase.
+    private int settlement(int buyer, int seller, int received) {
+        var qs = QuickShop.getInstance();
+        var economy = qs.getEconomyManager().provider();
+        check(economy != null && economy.valid() && "BuiltIn-Vault".equals(economy.name())
+                && "EssentialsX Economy".equals(economy.providerName()), "requires EssentialsX Economy");
+        var actor = QUserImpl.createFullFilled(w.player);
+        check(MERCHANT.equals(shop.getOwner().getUniqueId()) && !MERCHANT.equals(actor.getUniqueId())
+                && Bukkit.getPlayer(MERCHANT) == null, "expected separate offline seller");
+        check(economy.balance(actor, world.getName(), null).intValueExact() == buyer
+                && economy.balance(shop.getOwner(), world.getName(), null).intValueExact() == seller,
+                "unexpected account balances");
+        w.validate(shop.getItem(), 1, "persistent listing");
+        check(qs.getItemMatcher().matches(shop.getItem(), inv.getItem(0)), "persistent matcher");
+        for (int i = 0; i < inv.getSize(); i++)
+            w.validate(inv.getItem(i), i == 0 ? 8 - received : 0, "shop slot " + i);
+        w.validate(w.player.getItemOnCursor(), 0, "buyer cursor");
+        var contents = w.player.getInventory().getContents();
+        int slot = -1;
+        for (int i = 0; i < contents.length; i++) {
+            if (contents[i] == null || contents[i].getType() != w.template.getType()) continue;
+            check(slot == -1 && i < 36 && received > 0, "unexpected extra buyer stack");
+            w.validate(contents[i], received, "buyer goods");
+            slot = i;
+        }
+        check((slot < 0) == (received == 0), "missing purchased stack");
+        return slot;
+    }
+
+    private void persistentTrade() throws Exception {
+        int[] slot = {-1};
+        w.main(() -> {
+            var qs = QuickShop.getInstance();
+            var manager = qs.getShopManager();
+            var economy = qs.getEconomyManager().provider();
+            if (phase.equals("buy")) {
+                settlement(0, 0, 0);
+                var view = new BukkitInventoryWrapper(w.player.getInventory());
+                var info = new com.ghostchu.quickshop.shop.SimpleInfo(shop.getLocation(),
+                        com.ghostchu.quickshop.api.shop.ShopAction.PURCHASE_BUY, shop.getItem(), null, shop, false);
+                check(!manager.actionSelling(w.player, view, economy, info, shop, 3), "unfunded order");
+                settlement(0, 0, 0);
+                check(economy.deposit(QUserImpl.createFullFilled(w.player), world.getName(),
+                        null, java.math.BigDecimal.TEN), "initial funding");
+                settlement(10, 0, 0);
+                check(manager.actionSelling(w.player, view, economy, info, shop, 3), "persistent purchase");
+            }
+            if (!phase.equals("verify")) slot[0] = settlement(7, 3, 3);
+            else settlement(10, 0, 0);
+        });
+        if (slot[0] >= 0) w.paidPickup(slot[0]);
+        w.main(() -> {
+            if (phase.equals("sell")) {
+                settlement(7, 3, 3);
+                var qs = QuickShop.getInstance();
+                var original = shop.shopType();
+                try {
+                    shop.shopType(qs.getShopManager().shopTypeOrDefault("BUYING"));
+                    var info = new com.ghostchu.quickshop.shop.SimpleInfo(shop.getLocation(),
+                            com.ghostchu.quickshop.api.shop.ShopAction.PURCHASE_SELL, shop.getItem(), null, shop, false);
+                    check(qs.getShopManager().actionBuying(w.player, new BukkitInventoryWrapper(w.player.getInventory()),
+                            qs.getEconomyManager().provider(), info, shop, 3), "persistent sale");
+                } finally {
+                    shop.shopType(original);
+                }
+            }
+            boolean bought = phase.equals("buy");
+            if (bought) settlement(7, 3, 3);
+            else settlement(10, 0, 0);
+            w.getLogger().info("ESSENTIALS PASS phase=" + phase + " world=" + world.getUID()
+                    + " shop=" + shop.getShopId()
+                    + (bought ? " buyer=7 seller=3 stock=5 received=3 decline=unfunded"
+                              : " buyer=10 seller=0 stock=8 received=0"));
+        });
+    }
+
     private void shop() throws Exception {
         w.main(() -> {
             var qs = QuickShop.getInstance();
@@ -257,7 +335,7 @@ final class Storage {
                 var provider = qs.getInventoryWrapperManager();
                 var link = provider.mklink(wrapper);
                 shop = new ContainerShop(qs, -1L, block(9).getLocation(), 1.0, stack(1),
-                        payments ? QUserImpl.createFullFilled(SELLER, "SftMerchant", false)
+                        payments ? QUserImpl.createFullFilled(phase == null ? SELLER : MERCHANT, "SftMerchant", false)
                                 : QUserImpl.createFullFilled(w.player), false, manager.shopTypeOrDefault("SELLING"),
                         manager.shopStateOrDefault("normal"), new HashMap<>(), null, true, null,
                         qs.getInventoryWrapperRegistry().find(provider), link, "Wire",
@@ -270,6 +348,7 @@ final class Storage {
             var qs = QuickShop.getInstance();
             check(shop.getShopId() > 0, "listing was not persisted");
             if (!resume) shop.add(stack(1), 8);
+            if (phase != null) return;
             w.validate(inv.getItem(0), 8, "shop stock");
             w.validate(shop.getItem(), 1, "shop listing");
             check(qs.getItemMatcher().matches(shop.getItem(), inv.getItem(0)), "shop matcher");
@@ -288,6 +367,10 @@ final class Storage {
             shop.add(stack(1), 3);
             w.validate(inv.getItem(0), 8, "shop restock");
         });
+        if (phase != null) {
+            persistentTrade();
+            return;
+        }
         if (payments) paidTrade();
         w.roundTrip(inv, 8, "shop inventory");
         w.main(() -> w.validate(shop.getItem(), 1, "listing after"));

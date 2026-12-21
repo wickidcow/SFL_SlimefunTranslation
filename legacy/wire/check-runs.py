@@ -1,15 +1,18 @@
 """Validate native and bridged inventory, storage, Cargo or load logs from separate disposable JVM boots."""
 import argparse
+from decimal import Decimal
 from pathlib import Path
 import re
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("suite", choices=["native", "payments", "storage", "cargo", "load"])
+parser.add_argument("suite", choices=["native", "payments", "essentials", "storage", "cargo", "load"])
 parser.add_argument("version", choices=["26.3", "26.4", "26.4.1"])
 parser.add_argument("logs", nargs="+", type=Path)
 parser.add_argument("--via", choices=["26.4", "26.4.1"], help="Client codec fixture version")
 parser.add_argument("--clients", nargs=3, type=Path, help="Matching installed, removed and restored client logs")
 parser.add_argument("--requests", action="store_true", help="Require connected Geyser stack requests")
+parser.add_argument("--balances", nargs=3, type=Path, help="Three stopped Essentials userdata directories")
+parser.add_argument("--rounds", type=int, help="Exact load refresh count per client (default 3600)")
 args = parser.parse_args()
 
 
@@ -25,6 +28,13 @@ def once(regex, source=None):
 
 
 require(bool(args.via) == bool(args.clients), "Use --via and --clients together")
+require(bool(args.balances) == (args.suite == "essentials"), "Use --balances only with essentials")
+if args.balances:
+    require(all(path.is_dir() for path in args.balances), "Missing stopped Essentials snapshots")
+    require(len({path.resolve() for path in args.balances}) == 3, "Repeated balance snapshot")
+if args.rounds is not None:
+    require(args.suite == "load" and 3600 <= args.rounds <= 72000 and args.rounds % 1200 == 0,
+            "Use load with a multiple of 1200 rounds between 3600 and 72000")
 if args.requests:
     require(args.suite == "native" and args.version == "26.3" and not args.via, "Expected native 26.3 requests")
 if args.via:
@@ -95,6 +105,37 @@ for index, (log, enabled) in enumerate(zip(args.logs, modes)):
             once("GEYSER COMPLETE requests=25 translation=" + state + "$")
         for test in tests:
             once("WIRE PASS " + test + "$")
+    elif args.suite == "essentials":
+        phase = ("buy", "sell", "verify")[index]
+        versions = tuple(once(r"Enabling " + plugin + r" v(\S+)$")
+                         for plugin in ("Essentials", "QuickShop-Hikari", "Vault"))
+        once("Selected economy bridge: BuiltIn-Vault$")
+        require("SftTestLedger" not in data and "unsupported server version" not in data.lower(),
+                f"{log}: unexpected economy or unsupported server")
+        require(data.count("WIRE LOGIN SftMerchant") == int(index == 0), f"{log}: seller login")
+        require(data.count("STORAGE PASS buyer pickup") == int(index < 2), f"{log}: buyer pickup")
+        once("STORAGE VERIFIED shop restart=" + str(index > 0).lower() + "$")
+        once("STORAGE COMPLETE translation=" + state + "$")
+        expected = ("buyer=7 seller=3 stock=5 received=3 decline=unfunded" if index == 0
+                    else "buyer=10 seller=0 stock=8 received=0")
+        require(data.count("ESSENTIALS PASS") == 1, f"{log}: expected one settlement")
+        identity = once("ESSENTIALS PASS phase=" + phase + r" world=([a-f0-9-]{36}) shop=([1-9]\d*) "
+                        + expected + "$")
+        if index == 0:
+            listing = (versions, identity)
+        require(listing == (versions, identity), f"{log}: world, listing or plugin versions changed")
+        for uuid, name, amount in (
+                ("034c5831-a238-36ae-8fb7-0043a26ad8f9", "SftWireTest", 7 if index == 0 else 10),
+                ("853a7085-e41b-3d59-be44-411edf1bb6a0", "SftMerchant", 3 if index == 0 else 0)):
+            file = args.balances[index] / (uuid + ".yml")
+            require(file.is_file(), f"{log}: missing saved account for {name}")
+            account = file.read_text(encoding="utf-8")
+            for key in ("last-account-name", "money"):
+                require(len(re.findall("^" + key + ":", account, re.M)) == 1,
+                        f"{log}: ambiguous {key} for {name}")
+            once("^last-account-name: " + name + "$", account)
+            balance = once(r"^money: '([0-9]+(?:\.[0-9]+)?)'$", account)
+            require(Decimal(balance) == amount, f"{log}: wrong saved balance for {name}")
     elif args.suite in ("payments", "storage"):
         if args.suite == "storage":
             for kind in ("backpack", "cargo", "quantum"):
@@ -113,12 +154,12 @@ for index, (log, enabled) in enumerate(zip(args.logs, modes)):
     elif args.suite == "load":
         frames, stacks = once("GROUP PASS translation=" + state + r" clients=8 contested=10 snapshots=(\d+) stacks=(\d+)")
         elapsed = int(once(r"WIRE ticks=.* elapsedMs=(\d+) "))
-        once("Measured ticks 3600$")
+        rounds = args.rounds or 3600
+        for milestone in range(1200, rounds + 1, 1200):
+            once(f"Measured ticks {milestone}$")
         p99 = once(r"WIRE ticks=.* p99ms=([\d.]+) ")
         print(f"{log.name} elapsed={elapsed} ms p99={p99} ms")
-        require(int(frames) >= 28800 and int(stacks) == int(frames) * 54 and elapsed >= 179000,
+        require(int(frames) == 8 * rounds and int(stacks) == int(frames) * 54
+                and int(ticks) >= rounds and elapsed >= rounds * 50 - 1000,
                 f"{log}: incomplete sustained sample")
-        if index:
-            require(frames == reference, "Mismatched load sizes")
-        reference = frames
     print(f"{log.name} functional PASS, ticks={ticks} p95={p95} ms max={maximum} ms over50={over}")
