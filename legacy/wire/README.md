@@ -21,3 +21,15 @@ Paper 26.3 build 273, Legacy 4.1.83, JDK 25, three active processors, 1300 MB ma
 Both runs passed normal and blocked crafting, shift crafting into an existing stack, shift transfer, even and one-per-slot dragging, merging, three creative round trips with a slot echo and one transition while holding an item. The test normalizes count on a clone and compares both similarity and serialized bytes. The short tick samples do not establish a performance difference. No real game UI, Geyser, ViaVersion, addon storage or multiplayer load was involved. External login discovery and Paper version checks could not reach the internet in the offline fixture.
 
 The [storage test and results](STORAGE.md) cover a bound backpack, Cargo, placed Quantum Storage and QuickShop stock across restarts.
+
+## Automatic Cargo and live language changes
+
+Use a fresh disposable flat world with empty space at Y=145 and the loopback setup above. Set `-Dsft.cargo=true` alongside the disposable flag. The fixture creates four channels across a chunk boundary and waits for real Cargo ticks. Require CARGO PASS and 3,216 delivered. Stop cleanly. Keep the same world and database, add `-Dsft.cargoReadback=true` and restart without Translation. Repeat with Translation. For language coverage, copy fr.json and fr_ca.json from this directory into plugins/SlimefunLegacyTranslation/locales/ and add `-Dsft.locales=true` on the enabled run. Require all four LOCALE PASS messages as well as the final CARGO PASS. These tests write to the disposable world.
+
+Paper 26.3 build 273, Legacy 4.1.85, Networks 1.0.72 and QuickShop-Hikari 6.3.0.5. The English-only build delivered 96 stacks with 3,216 synthetic diamonds after full destinations, 16 cancelled inserts, one-stack smart fill and bulk transfer. The release phase took 41 manager cycles. Across 410 measured ticks p95 was 5.36 ms and the maximum was 30.06 ms. One connected client saw the destination inventory. The test checked totals by lane and compared serialized items with counts normalized. Readback passed without Translation. One restored run was killed by the environment. Retrying with 960 MiB heap and Serial GC passed.
+
+The multilingual build then read the same world. The client changed language with the first barrel open. All 768 items displayed the expected name and lore for fr_ca, fr_fr, de_de and en_us, including inherited fields and English fallback. After the changes the server still held all 3,216 items with matching metadata. This checks packet contents for one client, without measuring a busy server or visual rendering.
+
+## Connected regression on Legacy 4.1.85
+
+The multilingual jar ran the crafting, shift, drag and mode-change sequence in the disposable Cargo world with Networks 1.0.72 and QuickShop-Hikari 6.3.0.5 present. Initial run, removal and restoration all passed. Both restarts merged eight saved diamonds with four fresh ones. No sampled interaction tick exceeded 50 ms. The initial 83 ticks had a 9.06 ms p95, the 86 removed ticks had a 21.40 ms p95 and the 82 restored ticks had a 7.16 ms p95. These samples exclude startup and do not establish a performance benefit.

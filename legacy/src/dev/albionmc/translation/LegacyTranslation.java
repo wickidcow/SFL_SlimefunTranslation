@@ -10,9 +10,9 @@ public final class LegacyTranslation extends JavaPlugin {
     private Catalog catalog;
     private InventorySessions sessions;
 
-    void startViews(java.util.Map<String, Catalog.Text> source, java.util.Map<String, Catalog.Text> english) {
+    void startViews(java.util.Map<String, Catalog.Text> source, java.util.Map<String, java.util.Map<String, Catalog.Text>> catalogs) {
         sessions = new InventorySessions(this);
-        sessions.prepare(source, english);
+        sessions.prepare(source, catalogs);
     }
 
     @Override

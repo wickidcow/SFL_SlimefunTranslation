@@ -57,7 +57,13 @@ final class InventoryView extends ChannelOutboundHandlerAdapter {
     }
 
     private final String key;
-    private final Map<String, Rule> rules;
+    private volatile Map<String, Rule> rules;
+
+    boolean select(Map<String, Rule> next) {
+        if (rules == next) return false;
+        rules = next;
+        return true;
+    }
     private boolean survival;
     volatile boolean suspended;
     volatile boolean failed;
@@ -68,7 +74,7 @@ final class InventoryView extends ChannelOutboundHandlerAdapter {
         this.survival = survival;
     }
 
-    private ItemStack render(ItemStack stack) {
+    private ItemStack render(ItemStack stack, Map<String, Rule> rules) {
         if (stack.isEmpty()) return stack;
         var data = stack.get(CUSTOM_DATA);
         if (data == null) return stack;
@@ -84,26 +90,27 @@ final class InventoryView extends ChannelOutboundHandlerAdapter {
         if (msg instanceof ClientboundRespawnPacket respawn)
             survival = respawn.commonPlayerSpawnInfo().gameType() == GameType.SURVIVAL;
         if (!survival || suspended) return msg;
+        var selected = rules;
         if (msg instanceof ClientboundContainerSetSlotPacket p) {
-            var item = render(p.getItem());
+            var item = render(p.getItem(), selected);
             if (item != p.getItem()) return new ClientboundContainerSetSlotPacket(p.getContainerId(), p.getStateId(), p.getSlot(), item);
         } else if (msg instanceof ClientboundSetCursorItemPacket p) {
-            var item = render(p.contents());
+            var item = render(p.contents(), selected);
             if (item != p.contents()) return new ClientboundSetCursorItemPacket(item);
         } else if (msg instanceof ClientboundSetPlayerInventoryPacket p) {
-            var item = render(p.contents());
+            var item = render(p.contents(), selected);
             if (item != p.contents()) return new ClientboundSetPlayerInventoryPacket(p.slot(), item);
         } else if (msg instanceof ClientboundContainerSetContentPacket p) {
             List<ItemStack> items = null;
             for (int i = 0; i < p.items().size(); i++) {
                 var old = p.items().get(i);
-                var item = render(old);
+                var item = render(old, selected);
                 if (item != old) {
                     if (items == null) items = new ArrayList<>(p.items());
                     items.set(i, item);
                 }
             }
-            var cursor = render(p.carriedItem());
+            var cursor = render(p.carriedItem(), selected);
             if (items != null || cursor != p.carriedItem())
                 return new ClientboundContainerSetContentPacket(p.containerId(), p.stateId(),
                         items == null ? p.items() : items, cursor);

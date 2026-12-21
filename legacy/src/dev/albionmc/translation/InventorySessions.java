@@ -17,17 +17,26 @@ final class InventorySessions implements Listener {
     private final LegacyTranslation plugin;
     private final String key = Slimefun.getItemDataService().getKey().toString();
     private final Map<UUID, Session> sessions = new HashMap<>();
-    private Map<String, InventoryView.Rule> rules;
+    private Map<String, Map<String, InventoryView.Rule>> rules;
 
     InventorySessions(LegacyTranslation plugin) {
         this.plugin = plugin;
     }
 
-    void prepare(Map<String, Catalog.Text> source, Map<String, Catalog.Text> english) {
-        var entries = english.entrySet().iterator();
-        var compiled = new HashMap<String, InventoryView.Rule>();
+    void prepare(Map<String, Catalog.Text> source, Map<String, Map<String, Catalog.Text>> catalogs) {
+        var languages = catalogs.entrySet().iterator();
+        var compiled = new HashMap<String, Map<String, InventoryView.Rule>>();
+
         new BukkitRunnable() {
+            private Iterator<Map.Entry<String, Catalog.Text>> entries = Collections.emptyIterator();
+            private Map<String, InventoryView.Rule> current;
             public void run() {
+                if (!entries.hasNext()) {
+                    var language = languages.next();
+                    current = new HashMap<>();
+                    compiled.put(language.getKey(), current);
+                    entries = language.getValue().entrySet().iterator();
+                }
                 long start = System.nanoTime();
                 for (int i = 0; i < 64 && entries.hasNext(); i++) {
                     var entry = entries.next();
@@ -38,16 +47,17 @@ final class InventorySessions implements Listener {
                         if (item != null) {
                             var rule = InventoryView.Rule.build(CraftItemStack.asNMSCopy(item.getItem()),
                                     target.name(), target.lore());
-                            if (rule != null) compiled.put(id, rule);
+                            if (rule != null) current.put(id, rule);
                         }
                     }
                     if (System.nanoTime() - start >= 500_000L) break;
                 }
-                if (entries.hasNext()) return;
+                if (entries.hasNext() || languages.hasNext()) return;
+                compiled.replaceAll((language, map) -> Map.copyOf(map));
                 cancel();
                 rules = Map.copyOf(compiled);
-                plugin.getLogger().info("English inventory overrides ready: " + rules.size());
-                if (rules.isEmpty()) return;
+                plugin.getLogger().info("English inventory overrides ready: " + rules.get("en").size() + ", catalogs " + rules.size());
+                if (rules.values().stream().allMatch(Map::isEmpty)) return;
                 plugin.getServer().getPluginManager().registerEvents(InventorySessions.this, plugin);
                 var pending = new ArrayDeque<Player>(plugin.getServer().getOnlinePlayers());
                 new BukkitRunnable() {
@@ -72,7 +82,7 @@ final class InventorySessions implements Listener {
             return;
         var channel = ((CraftPlayer) player).getHandle().connection.connection.channel;
         if (channel == null || !channel.isActive() || channel.pipeline().get("encoder") == null) return;
-        var view = new InventoryView(key, rules, player.getGameMode() == GameMode.SURVIVAL);
+        var view = new InventoryView(key, Catalog.select(rules, player.locale()), player.getGameMode() == GameMode.SURVIVAL);
         channel.pipeline().addAfter("encoder", "sft_english", view);
         sessions.put(player.getUniqueId(), new Session(channel, view));
         refresh(player);
@@ -95,6 +105,21 @@ final class InventorySessions implements Listener {
             if (sessions.get(player.getUniqueId()) != session) return;
             session.handler.suspended = player.getGameMode() != GameMode.SURVIVAL;
             refresh(player);
+        });
+    }
+
+    private final Set<UUID> pendingLocale = new HashSet<>();
+
+    @EventHandler
+    public void locale(PlayerLocaleChangeEvent event) {
+        var player = event.getPlayer();
+        var id = player.getUniqueId();
+        var session = sessions.get(id);
+        if (session == null || !pendingLocale.add(id)) return;
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            pendingLocale.remove(id);
+            if (sessions.get(id) == session && session.handler.select(Catalog.select(rules, player.locale())))
+                refresh(player);
         });
     }
 

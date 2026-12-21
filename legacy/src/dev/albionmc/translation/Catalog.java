@@ -19,7 +19,13 @@ final class Catalog extends BukkitRunnable {
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
     private final LegacyTranslation plugin;
     private final Map<String, Text> source = new HashMap<>();
-    private volatile Map<String, Text> english = Map.of();
+    private volatile Map<String, Map<String, Text>> catalogs = Map.of();
+
+    static <T> T select(Map<String, T> catalogs, Locale locale) {
+        String language = locale.getLanguage().toLowerCase(Locale.ROOT);
+        String region = language + "_" + locale.getCountry().toLowerCase(Locale.ROOT);
+        return catalogs.getOrDefault(region, catalogs.getOrDefault(language, catalogs.get("en")));
+    }
     private volatile String status = "Reading registered templates";
     private List<SlimefunItem> items;
     private int index;
@@ -55,49 +61,111 @@ final class Catalog extends BukkitRunnable {
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, this::publish);
     }
 
-    private void publish() {
-        var dir = plugin.getDataFolder().toPath();
-        var gson = new GsonBuilder().setPrettyPrinting().create();
-        Map<String, Text> result = new HashMap<>(source);
-        String summary = source.size() + " registered entries, " + skipped + " skipped";
+    private Map<String, Text> read(java.nio.file.Path file, Map<String, Text> fallback) {
+        var result = new HashMap<>(fallback);
         try {
-            Files.createDirectories(dir);
-            var tmp = dir.resolve("reference.json.tmp");
-            Files.writeString(tmp, gson.toJson(new TreeMap<>(source)));
-            Files.move(tmp, dir.resolve("reference.json"), StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
-            var file = dir.resolve("en.json");
-            if (Files.exists(file)) {
-                Map<String, Text> overrides = gson.fromJson(Files.readString(file),
-                        new TypeToken<Map<String, Text>>() {});
-                for (var entry : overrides.entrySet()) {
-                    var original = source.get(entry.getKey());
-                    var value = entry.getValue();
-                    if (original == null || value == null) continue;
-                    result.put(entry.getKey(), new Text(value.name == null ? original.name : value.name,
-                            value.lore == null ? original.lore : List.copyOf(value.lore)));
+            if (Files.size(file) > 8_388_608) throw new IOException("Catalog exceeds 8 MiB");
+            Map<String, Text> overrides = new GsonBuilder().create().fromJson(Files.readString(file),
+                    new TypeToken<Map<String, Text>>() {});
+            for (var entry : overrides.entrySet()) {
+                var original = fallback.get(entry.getKey());
+                var value = entry.getValue();
+                if (original == null || value == null) continue;
+                var name = value.name == null ? original.name : value.name;
+                var lore = value.lore == null ? original.lore : List.copyOf(value.lore);
+                if (name.isBlank() || name.length() > 256 || lore.size() > 64
+                        || lore.stream().anyMatch(line -> line.length() > 256)) {
+                    plugin.getLogger().warning("Invalid translation for " + entry.getKey() + " in " + file);
+                    continue;
                 }
+                result.put(entry.getKey(), new Text(name, lore));
             }
+            return Map.copyOf(result);
         } catch (IOException | RuntimeException ex) {
-            result = source;
-            summary += " (using registered text, check logs)";
-            plugin.getLogger().log(Level.WARNING, "Catalog file error", ex);
-        }
-        english = Map.copyOf(result);
-        status = summary;
-        plugin.getLogger().info(summary);
-        if (plugin.isEnabled() && "26.3".equals(org.bukkit.Bukkit.getMinecraftVersion())) {
-            plugin.getServer().getScheduler().runTask(plugin, () -> plugin.startViews(source, english));
+            plugin.getLogger().log(Level.WARNING, "Ignoring invalid catalog " + file, ex);
+            return fallback;
         }
     }
 
+    private static Text defaults(String id, Text original) {
+        String name = original.name;
+        if (id.startsWith("JEG_MULTI_BLOCK_BUILDER_ITEM_") && name.endsWith("建造器"))
+            name = name.substring(0, name.length() - 3) + " Builder";
+        boolean grenade = id.endsWith("_GRENADE") && name.equals("化学手榴弹");
+        if (grenade) name = "Chemical Grenade";
+        if (id.equals("SUPREME_SHOVEL_EPIC") && name.isBlank()) name = "Epic Shovel";
+        List<String> changed = null;
+        for (int i = 0; i < original.lore.size(); i++) {
+            String line = original.lore.get(i);
+            String replacement = line;
+            if (line.startsWith("⇨ ⚡ ") && line.endsWith(" J 可存储"))
+                replacement = line.substring(0, line.length() - 3) + "Capacity";
+            if (grenade && line.startsWith("包含特殊物质: "))
+                replacement = "Contains: " + line.substring("包含特殊物质: ".length());
+            if (!line.equals(replacement)) {
+                if (changed == null) changed = new ArrayList<>(original.lore);
+                changed.set(i, replacement);
+            }
+        }
+        if (changed == null && name.equals(original.name)) return original;
+        return new Text(name, changed == null ? original.lore : List.copyOf(changed));
+    }
+
+    private void publish() {
+        var dir = plugin.getDataFolder().toPath();
+        var loaded = new HashMap<String, Map<String, Text>>();
+        var builtins = new HashMap<String, Text>();
+        source.forEach((id, value) -> builtins.put(id, defaults(id, value)));
+        var english = Map.copyOf(builtins);
+        var file = dir.resolve("en.json");
+        if (Files.isRegularFile(file)) english = read(file, english);
+        loaded.put("en", english);
+        try {
+            var locales = Files.createDirectories(dir.resolve("locales"));
+            try (var paths = Files.list(locales)) {
+                var files = paths.filter(path -> Files.isRegularFile(path)
+                        && path.getFileName().toString().matches("[a-z]{2,3}(_[a-z]{2})?[.]json"))
+                        .sorted().limit(17).toList();
+                if (files.size() > 16) plugin.getLogger().warning("Loading first 16 locale files only");
+                for (var path : files.stream().limit(16).toList()) {
+                    String key = path.getFileName().toString().split("[.]")[0];
+                    if (key.equals("en")) continue;
+                    var fallback = loaded.getOrDefault(key.split("_")[0], english);
+                    var translated = read(path, fallback);
+                    if (!translated.equals(fallback)) loaded.put(key, translated);
+                }
+            }
+            var effective = dir.resolve("english.generated.json.tmp");
+            Files.writeString(effective, new GsonBuilder().setPrettyPrinting().create().toJson(new TreeMap<>(english)));
+            Files.move(effective, dir.resolve("english.generated.json"), StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+            var tmp = dir.resolve("reference.json.tmp");
+            Files.writeString(tmp, new GsonBuilder().setPrettyPrinting().create().toJson(new TreeMap<>(source)));
+            Files.move(tmp, dir.resolve("reference.json"), StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException | RuntimeException ex) {
+            plugin.getLogger().log(Level.WARNING, "Catalog file error", ex);
+        }
+        catalogs = Map.copyOf(loaded);
+        status = source.size() + " registered entries, " + skipped + " skipped, languages " + new TreeSet<>(loaded.keySet());
+        plugin.getLogger().info(status);
+        if (plugin.isEnabled()) plugin.getServer().getScheduler().runTask(plugin, () -> {
+            int registered = Slimefun.getRegistry().getAllSlimefunItems().size();
+            plugin.getLogger().info("Current registry size: " + registered);
+            if (registered != source.size()) plugin.getLogger().warning("Registry and catalog counts differ");
+            if ("26.3".equals(org.bukkit.Bukkit.getMinecraftVersion())) plugin.startViews(source, catalogs);
+        });
+    }
+
     void show(CommandSender sender, String id) {
-        if ("status".equalsIgnoreCase(id) || english.isEmpty()) {
+        if ("status".equalsIgnoreCase(id) || catalogs.isEmpty()) {
             sender.sendMessage(Component.text(status));
             return;
         }
-        Text text = english.get(id);
-        if (text == null) text = english.get(id.toUpperCase(Locale.ROOT));
+        var selected = sender instanceof org.bukkit.entity.Player player
+                ? select(catalogs, player.locale()) : catalogs.get("en");
+        Text text = selected.get(id);
+        if (text == null) text = selected.get(id.toUpperCase(Locale.ROOT));
         if (text == null) {
             sender.sendMessage(Component.text("Unknown Slimefun Legacy ID"));
             return;

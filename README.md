@@ -29,11 +29,17 @@ The generated `plugins/SlimefunLegacyTranslation/reference.json` contains plain 
 }
 ```
 
-Omitted fields retain registered text. Lore is an array of strings. Lookups print up to 40 lore lines in chat. These are template lookups, never live charge, ownership or stored contents.
+Omitted fields inherit built-in English corrections, then registered text. The plugin writes the effective English catalog to english.generated.json for auditing. Edit only en.json or the locale files. Built-in corrections cover chemical grenades, builder names, energy capacity and an empty Supreme Epic Shovel name. Five blank MagicExpansion UI placeholders stay blank. Lore is an array of strings. Lookups print up to 40 lore lines in chat. These are template lookups, never live charge, ownership or stored contents.
+
+## Player languages
+
+English is the default. Put additional UTF-8 overrides in `plugins/SlimefunLegacyTranslation/locales/` using the same format as en.json. For example, a player using Canadian French receives fields from fr_ca.json, then fr.json, then the English catalog, then the registered template. The entire lore array is one field. The console uses English. Changes to files require a restart. Players can change client language while connected. Test fixtures in legacy/wire are deliberately artificial and should stay off production servers.
+
+Use lowercase filenames with two or three letters and an optional underscore plus two-letter region. The plugin reads up to 16 matching files in alphabetical order, each at most 8 MiB. Keep the primary en.json in the parent folder. Missing languages and invalid JSON fall back to the parent catalog. Check startup logs for warnings and use /sft status to list loaded languages.
 
 ## Inventory preview on Paper 26.3
 
-This development build targets the native Paper 26.3 server classes. Start on a disposable server. Grant `sft.inventory` to a test player and reconnect in survival after the log reports English inventory overrides ready. The permission defaults to false, including for operators. Remove the permission and reconnect to stop the preview. No changed entries in `en.json` means no handler. This is an English override catalog, not automatic machine translation.
+This development build targets the native Paper 26.3 server classes. Start on a disposable server. Grant `sft.inventory` to a test player and reconnect in survival after the log reports English inventory overrides ready. The permission defaults to false, including for operators. Remove the permission and reconnect to stop the preview. If every catalog matches the registered templates, no handler is installed. The plugin uses supplied translations and does not generate machine translations.
 
 The outbound handler reads the Legacy ID and requires matching material and original custom name. It sends a detached display copy for full contents, slot, cursor and player inventory updates. It skips renamed items. A changed lore length requires a complete match to the registered lore. For same-length translations, each line must match its registered position. Live counters that differ and appended lines stay intact. Avoid overriding variable lines even if their current value happens to match the default. Use plain text, up to 256 characters per field and 64 lore lines. Replacement text uses the root style, so complex formatting may differ.
 
@@ -48,3 +54,13 @@ The probe compares serialized registered templates within each boot and merges t
 ### Connected testing
 
 The [separate loopback fixture](legacy/wire/README.md) exercises crafting, dragging, creative transitions and saved stacks across restarts. Keep the test plugin off live servers. Inventory rendering remains opt-in pending AlbionMC compatibility and load tests.
+
+## Checking English coverage
+
+Use a fresh test instance. Confirm all intended addons loaded, wait for the catalog completion log, verify zero skipped entries and use the Current registry size logged after catalog generation. The earlier Legacy startup total may exclude late registrations. For a server reporting 914 items, run
+
+```bash
+python3 legacy/check-english.py /path/to/plugins/SlimefunLegacyTranslation 914
+```
+
+This flags count differences, stale override IDs and likely remaining Chinese, Japanese or Korean text. Review flagged fields manually. A clean scan cannot establish translation quality or detect every language. Inspect the actual inventory view separately.

@@ -42,3 +42,7 @@ The 50 ms threshold is the budget for 20 ticks per second. These are short sampl
 The same older fixture that had already failed on 4.1.83 and 1.0.70 was loaded on 4.1.85 and 1.0.72 with Translation enabled. Backpack, Cargo and QuickShop passed. Quantum still had 16 cached plus 64 buffered, but the cached item failed similarity and stayed separate in the merge test. Upgrading did not reverse existing lore differences. Keep this case separate from fresh-storage results. Translation must never rewrite stored items to conceal the problem.
 
 For the older control use a separate disposable world, run the initial and readback steps with Translation absent, then upgrade both jars, restore Translation and rerun readback on the same data. The test fails closed at the cached template comparison. Do not use the fixture for recovery.
+
+## Multilingual build regression
+
+On the 4.1.85 fixture at x=8, the multilingual development jar with just the English test catalog passed all four readback checks. Quantum reported a successful two-item merge and a 64-item buffer. Of 132 ticks, p95 was 14.92 ms and the longest was 69.73 ms. One tick exceeded 50 ms. This run did not exercise Vault settlement or repair older Quantum stock.

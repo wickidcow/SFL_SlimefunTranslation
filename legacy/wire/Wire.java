@@ -340,6 +340,10 @@ public final class Wire extends JavaPlugin implements Listener {
             }
             require(ready, "missing outbound handler");
         }
+        if (Boolean.getBoolean("sft.cargo")) {
+            new CargoFlow(this).run();
+            return;
+        }
         if (Boolean.getBoolean("sft.storage")) {
             main(() -> measuring = true);
             Class.forName("test.Storage").getDeclaredMethod("run", Wire.class).invoke(null, this);
@@ -455,7 +459,47 @@ public final class Wire extends JavaPlugin implements Listener {
         getLogger().info("WIRE COMPLETE translation=" + active);
     }
 
-    private void reportTicks() {
+    void measure(boolean enabled) { measuring = enabled; }
+
+    void switchLanguages(int amount) throws Exception {
+        if (!Boolean.getBoolean("sft.locales")) return;
+        var info = ClientInformation.createDefault();
+        for (var language : List.of("fr_ca", "fr_fr", "de_de", "en_us")) {
+            send(new ServerboundClientInformationPacket(new ClientInformation(language, info.viewDistance(),
+                    info.chatVisibility(), info.chatColors(), info.modelCustomisation(), info.mainHand(),
+                    info.textFilteringEnabled(), info.allowsListing(), info.particleStatus())));
+            for (int i = 0; i < 8; i++) sync();
+            int seen = 0;
+            require(window > 0 && cursor.isEmpty(), "lost container");
+            for (int i = 0; i < 27; i++) {
+                var item = slots[i];
+                if (item.isEmpty()) continue;
+                var title = item.get(net.minecraft.core.component.DataComponents.CUSTOM_NAME).getString();
+                var lore = item.get(net.minecraft.core.component.DataComponents.LORE).lines();
+                require(title.equals(language.startsWith("fr") ? "Diamant synthétique" : "Test diamond"),
+                        language + " title " + title);
+                require(lore.size() == 1 && lore.getFirst().getString().equals(
+                        language.equals("fr_ca") ? "Aperçu seulement" : "Lookup only"), language + " lore");
+                seen += item.getCount();
+            }
+            require(seen == amount, "locale count " + seen);
+            getLogger().info("LOCALE PASS " + language + " count=" + seen);
+        }
+    }
+
+    void checkCargoView(int amount) {
+        require(window > 0 && cursor.isEmpty(), "cargo window or cursor");
+        int seen = 0;
+        for (int i = 0; i < 27; i++) {
+            var item = slots[i];
+            if (item.isEmpty()) continue;
+            visible(item, active);
+            seen += item.getCount();
+        }
+        require(seen == amount, "displayed " + seen + " expected " + amount);
+    }
+
+    void reportTicks() {
         measuring = false;
         Collections.sort(ticks);
         getLogger().info("WIRE ticks=" + ticks.size() + " p95ms=" + ticks.get((int)(ticks.size()*0.95))
