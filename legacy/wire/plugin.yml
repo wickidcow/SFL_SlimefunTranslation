@@ -1,0 +1,6 @@
+name: TranslationWireTest
+main: test.Wire
+version: '1'
+api-version: '1.21'
+depend: [Slimefun]
+softdepend: [SlimefunLegacyTranslation]

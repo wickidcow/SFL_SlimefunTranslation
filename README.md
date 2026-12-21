@@ -44,3 +44,7 @@ Only survival is enabled. On a mode change the plugin suspends rendering and ref
 Run `bash legacy/build.sh probe`. Install StackProbe.jar only in the disposable fixture. Copy `legacy/test/en.json` to `plugins/SlimefunLegacyTranslation/en.json` there. Boot with Legacy and the probe, then with Translation added, then with Translation removed. Retain the probe data folder. Wait for PASS before each shutdown. Check that the middle boot reports translation=true, two inventory overrides, packet and codec PASS, and the 110000-stack load check. Expect three MERGED lines on each subsequent boot.
 
 The probe compares serialized registered templates within each boot and merges three representative pairs across boots in a temporary inventory. It uses an embedded Netty channel and Paper's full inventory codec. The synthetic load check exercises rendering on a worker thread, without real players or a network. It does not measure production TPS.
+
+### Connected testing
+
+The [separate loopback fixture](legacy/wire/README.md) exercises crafting, dragging, creative transitions and saved stacks across restarts. Keep the test plugin off live servers. Inventory rendering remains opt-in pending AlbionMC compatibility and load tests.

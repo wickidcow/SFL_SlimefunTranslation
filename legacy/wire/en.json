@@ -1,0 +1,20 @@
+{
+  "REINFORCED_ALLOY_INGOT": {
+    "name": "English test ingot",
+    "lore": [
+      "Lookup only"
+    ]
+  },
+  "ANCIENT_RUNE_ENCHANTMENT": {
+    "lore": [
+      "Drop onto an item",
+      "Enchant the item"
+    ]
+  },
+  "SYNTHETIC_DIAMOND": {
+    "name": "Test diamond",
+    "lore": [
+      "Lookup only"
+    ]
+  }
+}
