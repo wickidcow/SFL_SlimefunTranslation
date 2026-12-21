@@ -13,6 +13,10 @@ public final class StackProbe extends JavaPlugin {
     private final Map<String, byte[]> before = new HashMap<>();
 
     public void onEnable() {
+        if (Boolean.getBoolean("sft.catalogTest")) {
+            new CatalogProbe(this).runTaskTimer(this, 100, 1);
+            return;
+        }
         Bukkit.getScheduler().runTaskLater(this, () -> {
             for (var item : Slimefun.getRegistry().getAllSlimefunItems())
                 before.put(item.getId(), item.getItem().serializeAsBytes());

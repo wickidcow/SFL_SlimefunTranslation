@@ -16,7 +16,7 @@ import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import static net.minecraft.core.component.DataComponents.*;
 
 final class PacketProbe {
-    private static Object field(Object instance, String name) throws Exception {
+    static Object field(Object instance, String name) throws Exception {
         var f = instance.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(instance);
