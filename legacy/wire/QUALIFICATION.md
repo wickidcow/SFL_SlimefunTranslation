@@ -154,3 +154,38 @@ python3 legacy/test/check-bundle.py "$BUNDLE" "$PLUGINS" installed.log \
 All 45 addons matched the r163 archive and both logs. The installed server prepared 10,923 entries, zero skips, three catalogs and 99 English rules before login. Each boot verified 96,000 snapshots and 5,184,000 displayed stacks. The subsequent 160 individual clicks and ten contested pickups per boot preserved the 1,485 shared items, normalized metadata and personal inventory bytes. Each contested pickup had one winner. The offline fixtures reported unavailable profile services on both boots.
 
 Both measured refresh windows averaged approximately 20 TPS. The installed window had higher tail latency and four more ticks over budget. The largest logged JVM safepoints in the approximate measurement windows were 52.54 ms installed and 37.22 ms removed. Those pauses alone cannot explain the longest ticks. This single ordered comparison does not isolate the cause. Repeat on the release candidates with reversed boot order and profile the long ticks before drawing production conclusions.
+
+### Reversed load order and tick profiling, December 21, 2026
+
+For the repeat, copy the same **stopped** disposable full-bundle server twice, including world, test players, plugin data, library cache and wire catalogs. Preserve loopback binding, offline test whitelist, fixed heap, JVM and plugin settings from the longer run. Build the group harness with `bash legacy/wire/build.sh` against the target Paper server. Start the copy without Translation first, wait for GROUP PASS and a clean shutdown, then start the other copy with only the Translation jar added. Use separate working directories and keep the recordings private. Flight recordings can contain system details and server paths.
+
+Add these JVM options on both boots before `-jar`. The opt-in tick recorder belongs only to TranslationWireTest. It requires an active JFR recording and server thread CPU timing. It emits one event per measured refresh tick, excluding startup, warmup and the later contested clicks.
+
+```sh
+-Xms1440M -Xmx1440M -XX:ActiveProcessorCount=3 -XX:+UseG1GC \
+-XX:StartFlightRecording=filename=profile.jfr,settings=profile,dumponexit=true,maxsize=512m \
+-Dsft.profileTicks=true -Dsft.disposable=true -Dsft.group=true -Dsft.fullBundle=true -Dsft.rounds=12000
+```
+
+Run the paired bundle check above against each stopped plugins directory using the same two logs. Then compare the recordings with JDK 25.
+
+```sh
+java -Xmx600m legacy/wire/TickProfile.java \
+  removed/profile.jfr removed/logs/latest.log \
+  installed/profile.jfr installed/logs/latest.log
+```
+
+The reader checks the recording state, tick sequence, counts, percentiles, maximum, over-budget count and elapsed time against the server summaries. Paper measures more of a tick than the interval between the two event handlers. CPU time and GC overlap in the slow tick rows cover that shorter interval. The aggregate GC and execution sample counts cover the full refresh window, including time between ticks. An execution sample counts once when any frame belongs to the Translation package. Sampling can miss short calls.
+
+Both runs used the [corrected preview and master core](#corrected-supreme-english-preview-december-21-2026) with Paper 26.4.1 build 81, Temurin 25.0.5.1+2 and all 45 r163 addons. The copies came from the stopped world of the longer run. An earlier setup attempt lacked the server-level Kotlin cache, so InfinityExpansion2 and FastMachines failed to load. That copy was discarded before measurement. Both measured copies included the cached dependencies.
+
+| Translation | Ticks | Seconds | Paper p95 ms | Paper p99 ms | Max ms | Over 50 ms | Thread CPU p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Removed | 12,006 | 600.265 | 4.00 | 7.84 | 54.31 | 1 | 5.89 |
+| Installed | 12,028 | 601.277 | 4.41 | 10.73 | 117.11 | 10 | 8.12 |
+
+Both copies passed the checksum and lifecycle checks. The installed copy loaded all 10,923 entries and prepared 99 English rules and three catalogs before login. Each copy verified 96,000 snapshots containing 5,184,000 displayed stacks. All 160 individual clicks and ten contested rounds per copy passed the shared item count, normalized metadata, personal inventory and single-winner checks. The JFR reader matched every measured tick and rejected swapped recordings, an incorrect over-budget count, a duplicate log and a missing completion record.
+
+The slowest installed tick was the first measured refresh. It spent 116.97 ms between hooks with 64.33 ms of server thread CPU time. Nine further ticks exceeded 50 ms. No recorded GC pause overlapped any over-budget hook interval on either boot. Sampled server stacks included inventory synchronization and world ticking. None of the 1,481 installed server thread execution samples contained a Translation frame. Of 4,427 execution samples on other threads, 1,444 included Translation. In 1,394 of those the innermost Translation frame was the downstream Netty write at InventoryView.java line 149, which includes packet encoding. The remaining 50 contained a rendering or lookup frame. The control had no Translation frames.
+
+Both windows averaged about 20 TPS. The installed tail was worse in both boot orders. These results leave the performance question open. The clients share the server JVM, JFR adds overhead and the sample counts cannot establish causation. Separate client decoding from server CPU and compare matched packet traffic with presentation enabled and bypassed before making production claims. Repeat against the exact 4.1.86 core, addon archive and final Translation build. Keep recordings and test plugins out of distribution.

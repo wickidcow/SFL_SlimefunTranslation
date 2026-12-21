@@ -22,12 +22,47 @@ public final class WirePlugin extends JavaPlugin implements Listener {
         if (group ? name.matches("SftLoad[1-7]") : name.equals("SftWireTest"))
             event.getPlayer().addAttachment(this, "sft.inventory", true);
     }
+    // Optional instrumentation for the disposable eight-client test only.
+    @jdk.jfr.Name("sft.InventoryTick")
+    @jdk.jfr.StackTrace(false)
+    @jdk.jfr.Enabled(true)
+    static final class InventoryTick extends jdk.jfr.Event {
+        int number;
+        int sample;
+        boolean installed;
+        double paperMillis;
+        long cpuNanos;
+    }
+
+    private java.lang.management.ThreadMXBean clock;
+    private InventoryTick current;
+    private long cpuStart;
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void startTick(com.destroystokyo.paper.event.server.ServerTickStartEvent event) {
+        if (clock == null) return;
+        current = new InventoryTick();
+        current.number = event.getTickNumber();
+        current.installed = active;
+        cpuStart = clock.getCurrentThreadCpuTime();
+        current.begin();
+    }
+
     private final List<Double> ticks = new ArrayList<>();
     private long start;
     boolean measuring;
     @EventHandler
     public void tick(com.destroystokyo.paper.event.server.ServerTickEndEvent event) {
         if (measuring) {
+            if (clock != null) {
+                require(current != null && current.number == event.getTickNumber(), "unpaired profiling tick");
+                current.end();
+                current.cpuNanos = clock.getCurrentThreadCpuTime() - cpuStart;
+                current.paperMillis = event.getTickDuration();
+                current.sample = ticks.size() + 1;
+                current.commit();
+                current = null;
+            }
             if (ticks.isEmpty()) start = System.nanoTime();
             ticks.add(event.getTickDuration());
             if (ticks.size() % 1200 == 0) getLogger().info("Measured ticks " + ticks.size());
@@ -46,6 +81,12 @@ public final class WirePlugin extends JavaPlugin implements Listener {
                 || !Bukkit.getPluginManager().isPluginEnabled("Essentials")
                 || Bukkit.getPluginManager().getPlugin("SftTestLedger") != null))
             throw new IllegalStateException("Requires isolated Essentials payment fixture");
+        if (Boolean.getBoolean("sft.profileTicks")) {
+            require(group && new InventoryTick().isEnabled(), "group test requires an active JFR recording");
+            clock = java.lang.management.ManagementFactory.getThreadMXBean();
+            require(clock.isCurrentThreadCpuTimeSupported() && clock.isThreadCpuTimeEnabled(),
+                    "server thread CPU time unavailable");
+        }
         Bukkit.getPluginManager().registerEvents(this, this);
         active = Bukkit.getPluginManager().isPluginEnabled("SlimefunLegacyTranslation");
         Bukkit.getScheduler().runTaskLater(this, () -> {
