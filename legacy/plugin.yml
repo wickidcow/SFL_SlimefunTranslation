@@ -1,6 +1,6 @@
 name: SlimefunLegacyTranslation
 main: dev.albionmc.translation.LegacyTranslation
-version: 1.0.0-dev
+version: 1.0.0
 api-version: '1.21'
 depend: [Slimefun]
 commands:

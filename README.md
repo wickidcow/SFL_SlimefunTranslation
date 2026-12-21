@@ -1,8 +1,8 @@
-# Slimefun Legacy Translation 1.0.0-dev
+# Slimefun Legacy Translation 1.0.0
 
 The Legacy-only implementation lives in `legacy/`. The root Gradle project and its workflows still belong to the historical addon. Do not install their output for Legacy or merge this branch into the old publishing workflow.
 
-## Build the development plugin
+## Build the release candidate
 
 Use JDK 25 and absolute paths to a prepared Paper 26.3 installation and the matching Slimefun Legacy jar.
 
@@ -13,7 +13,7 @@ export LEGACY_JAR=/path/to/plugins/Slimefun.jar
 bash legacy/build.sh
 ```
 
-Only install `legacy/build/SlimefunLegacyTranslation-1.0.0-dev.jar` on a test server. Remove the historical SlimefunTranslation plugin before starting. The addon checks the enabled core's main class, Legacy project URL and Legacy Doctor class. Other Slimefun distributions are unsupported. No ProtocolLib, PlaceholderAPI or resource pack is needed.
+Until the candidate passes the exact 4.1.86 release checks, install `legacy/build/SlimefunLegacyTranslation-1.0.0.jar` only on an isolated test server. Remove the historical SlimefunTranslation plugin before starting. The addon checks the enabled core's main class, Legacy project URL and Legacy Doctor class. Other Slimefun distributions are unsupported. No ProtocolLib, PlaceholderAPI or resource pack is needed.
 
 ## English catalog
 

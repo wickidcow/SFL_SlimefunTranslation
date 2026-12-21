@@ -10,7 +10,7 @@ trap 'rm -rf "$out" "$out.mf"' EXIT
 mkdir -p build
 javac -proc:none -encoding UTF-8 -cp "$cp" -d "$out" src/dev/albionmc/translation/*.java
 printf "paperweight-mappings-namespace: mojang\n" > "$out.mf"
-jar --create --date=2026-01-01T00:00:00Z --file build/SlimefunLegacyTranslation-1.0.0-dev.jar --manifest "$out.mf" -C "$out" . plugin.yml
+jar --create --date=2026-01-01T00:00:00Z --file build/SlimefunLegacyTranslation-1.0.0.jar --manifest "$out.mf" -C "$out" . plugin.yml
 if [[ ${1:-} == probe ]]; then
     mkdir "$out/probe"
     javac -proc:none -encoding UTF-8 -cp "$cp" -d "$out/probe" test/*.java
