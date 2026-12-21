@@ -4,6 +4,7 @@ import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.io.*;
 import java.net.Socket;
+import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
 import net.minecraft.SharedConstants;
@@ -88,6 +89,17 @@ final class Wire {
         } finally { buf.release(); }
     }
 
+    // Only the disposable single-client mode test records inventory frames.
+    private Map<String, byte[]> modeFrames;
+    private byte[] lastFull;
+
+    private void recordMode(String mode) {
+        if (modeFrames == null) return;
+        require(lastFull != null, "no inventory refresh for " + mode);
+        modeFrames.put(mode + modeFrames.size(), lastFull);
+        lastFull = null;
+    }
+
     private Packet<?> read() throws IOException {
         int n = 0;
         for (int i = 0; i < 3; i++) {
@@ -98,6 +110,13 @@ final class Wire {
         var buf = Unpooled.wrappedBuffer(in.readNBytes(n));
         try {
             var packet = rx.codec().decode(buf);
+            if (modeFrames != null && packet instanceof ClientboundContainerSetContentPacket full
+                    && full.containerId() == 0) {
+                buf.readerIndex(0);
+                VarInt.read(buf); // Strip only the packet ID, keep the received body verbatim.
+                lastFull = new byte[buf.readableBytes()];
+                buf.readBytes(lastFull);
+            }
             if (packet instanceof ClientboundDisconnectPacket d) throw new IOException(d.reason().getString());
             if (packet instanceof ClientboundKeepAlivePacket k) send(new ServerboundKeepAlivePacket(k.getId()));
             return packet;
@@ -183,6 +202,7 @@ final class Wire {
                     && game.getEvent() == ClientboundGameEventPacket.CHANGE_GAME_MODE && game.getParam() == 1) {
                 visible(slots[10], false);
                 if (!cursor.isEmpty()) visible(cursor, false);
+                recordMode("creative");
                 modeSeen = true;
             }
             if (p instanceof ClientboundPingPacket ping && ping.getId() == id) return;
@@ -435,7 +455,11 @@ final class Wire {
         verify("right drag", 0, 2, 10, 4, 12, 1, 13, 1);
         click(10, 0, ContainerInput.PICKUP, 0, 10, 6);
         verify("merge", 0, 0, 10, 6, 12, 1, 13, 1);
+        if (Boolean.getBoolean("sft.bedrockFixtures") && active && bridge == null
+                && name.equals("SftWireTest") && SharedConstants.getProtocolVersion() == 777)
+            modeFrames = new LinkedHashMap<>();
         for (int i = 0; i < 3; i++) {
+            lastFull = null;
             modeSeen = false;
             watchCreative = true;
             main(() -> player.setGameMode(GameMode.CREATIVE));
@@ -448,14 +472,17 @@ final class Wire {
             sync();
             sync();
             verify("creative echo " + i, 0, 0, 10, 6, 12, 1, 13, 1);
+            lastFull = null;
             main(() -> player.setGameMode(GameMode.SURVIVAL));
             sync();
             sync();
+            recordMode("survival");
             visible(slots[10], active);
             verify("survival " + i, 0, 0, 10, 6, 12, 1, 13, 1);
         }
         click(13, 0, ContainerInput.PICKUP, 1, 13, 0);
         verify("holding before mode change", 0, 1, 10, 6, 12, 1);
+        lastFull = null;
         modeSeen = false;
         watchCreative = true;
         main(() -> player.setGameMode(GameMode.CREATIVE));
@@ -465,13 +492,23 @@ final class Wire {
         watchCreative = false;
         visible(cursor, false);
         verify("creative holding", 0, 1, 10, 6, 12, 1);
+        lastFull = null;
         main(() -> player.setGameMode(GameMode.SURVIVAL));
         sync();
         sync();
+        recordMode("survival");
         visible(cursor, active);
         click(13, 0, ContainerInput.PICKUP, 0, 13, 1);
         verify("survival restored", 0, 0, 10, 6, 12, 1, 13, 1);
         main(this::reportTicks);
+        if (modeFrames != null) {
+            require(modeFrames.size() == 8, "incomplete mode capture");
+            var root = Files.createDirectories(plugin.getDataFolder().toPath());
+            var dir = Files.createDirectory(root.resolve("bedrock"));
+            for (var frame : modeFrames.entrySet())
+                Files.write(dir.resolve(frame.getKey() + ".bin"), frame.getValue());
+            getLogger().info("Captured eight inventory refreshes for Bedrock replay");
+        }
         if (bridge != null) bridge.finish();
         if (clientOnly()) getLogger().info("BRIDGE CLIENT PASS run=" + bridge.runId() + " protocol=" + SharedConstants.getProtocolVersion()
                 + " translation=" + active + " resume=" + Boolean.getBoolean("sft.resume"));

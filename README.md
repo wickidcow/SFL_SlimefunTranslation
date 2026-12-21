@@ -55,6 +55,8 @@ The probe compares serialized registered templates within each boot and merges t
 
 The [separate loopback fixture](legacy/wire/README.md) exercises crafting, dragging, creative transitions and saved stacks across restarts. Keep the test plugin off live servers. Inventory rendering remains opt-in pending AlbionMC compatibility and load tests.
 
+The [Geyser replay](legacy/bedrock/README.md) checks Bedrock item conversion, mapped identifiers and stacking across creative transitions. It uses inventory packets from the connected Java fixture. Live Bedrock interaction and rendering still need verification.
+
 ## Checking English coverage
 
 Use a fresh test instance. Confirm all intended addons loaded, wait for the catalog completion log, verify zero skipped entries and use the Current registry size logged after catalog generation. The earlier Legacy startup total may exclude late registrations. For a server reporting 914 items, run

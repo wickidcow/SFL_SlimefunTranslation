@@ -127,6 +127,8 @@ final class PacketProbe {
         require(lines.getFirst().getString().equals("Drop onto an item") && lines.get(1).equals(charge)
                 && lines.get(2).equals(owner) && lines.size() == 3, "dynamic lore");
         require(rune.get(LORE).lines().getFirst().equals(originalLore.getFirst()), "original rune");
+        if (Boolean.getBoolean("sft.bedrockFixtures"))
+            BedrockFixtures.export(channel, slot, single, custom, rune);
         var creative = new ClientboundGameEventPacket(ClientboundGameEventPacket.CHANGE_GAME_MODE, GameType.CREATIVE.getId());
         channel.writeOutbound(creative, packet, slot);
         require(channel.readOutbound() == creative && channel.readOutbound() == packet && channel.readOutbound() == slot, "creative");
