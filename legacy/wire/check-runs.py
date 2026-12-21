@@ -1,12 +1,14 @@
-"""Validate native wire, payment or load logs from separate disposable JVM boots."""
+"""Validate native and bridged inventory, storage, Cargo or load logs from separate disposable JVM boots."""
 import argparse
 from pathlib import Path
 import re
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("suite", choices=["native", "payments", "storage", "load"])
+parser.add_argument("suite", choices=["native", "payments", "storage", "cargo", "load"])
 parser.add_argument("version", choices=["26.3", "26.4", "26.4.1"])
 parser.add_argument("logs", nargs="+", type=Path)
+parser.add_argument("--via", choices=["26.4", "26.4.1"], help="Client codec fixture version")
+parser.add_argument("--clients", nargs=3, type=Path, help="Matching installed, removed and restored client logs")
 args = parser.parse_args()
 
 
@@ -15,13 +17,18 @@ def require(condition, message):
         raise SystemExit(message)
 
 
-def once(regex):
-    hits = re.findall(regex, data, re.M)
+def once(regex, source=None):
+    hits = re.findall(regex, data if source is None else source, re.M)
     require(len(hits) == 1, f"{log}: expected once {regex}, found {len(hits)}")
     return hits[0]
 
 
-require(len(set(p.resolve() for p in args.logs)) == len(args.logs), "Repeated log")
+require(bool(args.via) == bool(args.clients), "Use --via and --clients together")
+if args.via:
+    require(args.suite == "native" and args.version == "26.3", "Expected the 26.3 inventory server")
+logs = args.logs + (args.clients or [])
+require(len({p.resolve() for p in logs}) == len(logs), "Repeated log")
+sessions = set()
 modes = [False, True] if args.suite == "load" else [True, False, True]
 require(len(args.logs) == len(modes), f"Required Translation states in order: {modes}")
 for index, (log, enabled) in enumerate(zip(args.logs, modes)):
@@ -34,11 +41,38 @@ for index, (log, enabled) in enumerate(zip(args.logs, modes)):
         once("WIRE LOGIN " + client + "$")
     if enabled:
         once(r"English inventory overrides ready: [1-9]\d*, catalogs [1-9]\d*")
+    client = args.clients[index].read_text(encoding="utf-8", errors="replace") if args.via else ""
     for bad in ("WIRE FAIL", "STORAGE FAIL", "Inventory rendering disabled", "Error occurred while enabling",
                 "Error occurred while disabling", "generated an exception", "OutOfMemoryError", "NoSuchMethodError"):
-        require(bad not in data, f"{log}: {bad}")
+        require(bad not in data and bad not in client, f"{log}: {bad}")
     require(data.count("Enabling SlimefunLegacyTranslation v") == int(enabled), f"{log}: wrong activation")
     state = str(enabled).lower()
+    if args.via:
+        protocol = {"26.4": 778, "26.4.1": 779}[args.via]
+        once(r"Enabling ViaVersion v[0-9.]+$")
+        once(r"ViaVersion detected server version: 26\.3 \(777\)$")
+        run = once(r"BRIDGE VERIFIED run=([0-9a-f-]{36}) protocol=" + str(protocol) + " target=777$")
+        require(run not in sessions, "Repeated bridge session")
+        sessions.add(run)
+        once(r"Loading Paper [^\n]+ for Minecraft " + re.escape(args.via) + r"\s*$", client)
+        once(r"Stopping server$", client)
+        once("All RegionFile I/O tasks to complete", client)
+        once("WIRE LOGIN SftWireTest$", client)
+        require("Enabling SlimefunLegacyTranslation" not in client, "Unexpected client-side Translation")
+        once(f"BRIDGE CLIENT PASS run={run} protocol={protocol} translation={state} resume={str(index > 0).lower()}$", client)
+    else:
+        require("BRIDGE READY" not in data, "Bridged tests require paired client logs")
+    if args.suite == "cargo":
+        if enabled:
+            for language in ("fr_ca", "fr_fr", "de_de", "en_us"):
+                once(f"LOCALE PASS {language} count=768$")
+        if index:
+            once(f"CARGO PASS readback active={state}" + r" cycles=[1-9]\d* delivered=3216$")
+            print(f"{log.name} Cargo readback PASS")
+            continue
+        once("CARGO smart fill confirmed")
+        rejected = once(r"CARGO PASS active=true cycles=[1-9]\d* attempts=[1-9]\d* rejected=(\d+) delivered=3216$")
+        require(int(rejected) >= 8, "Insufficient cancellation coverage")
     ticks, p95, maximum, over = once(r"WIRE ticks=(\d+) p95ms=([\d.]+).*? maxms=([\d.]+) over50ms=(\d+)")
     if args.suite == "native":
         once("WIRE COMPLETE translation=" + state)
@@ -66,7 +100,7 @@ for index, (log, enabled) in enumerate(zip(args.logs, modes)):
         once("STORAGE PASS paid goods")
         once("STORAGE PASS shop inventory")
         once("STORAGE VERIFIED shop restart=" + str(index > 0).lower())
-    else:
+    elif args.suite == "load":
         frames, stacks = once("GROUP PASS translation=" + state + r" clients=8 contested=10 snapshots=(\d+) stacks=(\d+)")
         elapsed = int(once(r"WIRE ticks=.* elapsedMs=(\d+) "))
         once("Measured ticks 3600$")

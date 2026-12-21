@@ -88,3 +88,15 @@ For the paired eight-client run use the sustained protocol above with Paper 26.4
 | Installed | 3,603 | 180.111 | 6.50 | 13.23 | 62.72 | 2 |
 
 All 45 addon binaries matched the manifest and enabled and disabled once per boot. The installed run reported 10,923 entries, zero skips, three catalogs and 83 English rules before login. Both runs passed 28,800 snapshots covering 1,555,200 stacks, 160 separate slot clicks and ten contested pickups with one winner each. Each return restored the 1,485 diamonds and personal inventory bytes matched. Both intervals averaged approximately 20 TPS. The higher enabled tail timings warrant repeat measurements on the final core. This single pair cannot predict a live server's behavior.
+
+### Newer client protocols and automatic Cargo, December 21, 2026
+
+The [two-JVM ViaVersion tests](BRIDGE.md) used the same tagged-template preview with Java 26.4 and 26.4.1 protocols on Paper 26.3 build 273. Both passed the three-boot inventory sequence. These results extend the earlier native checks. Real graphical clients and Geyser remain unverified.
+
+For automatic Cargo, use the [Cargo setup](README.md) with Paper 26.4.1 build 81, PR 799, Networks 1.0.72, a clean flat world and a fixed unused height. This run used `-Dsft.cargoY=147`. Use the English, French and Canadian French test catalogs and enable `-Dsft.locales=true` on **both** Translation boots. Keep the same database and world on removal and restoration. Enable `-Dsft.cargoReadback=true` only on the two restarts.
+
+```sh
+python3 legacy/wire/check-runs.py cargo 26.4.1 initial.log removed.log restored.log
+```
+
+The four-lane manager crossed a chunk boundary and delivered 3,216 items from 96 stacks. The fixture checked full destinations, 16 cancelled inserts, a 64-item smart-fill cap per lane and the subsequent bulk transfer. It recorded 201 attempts and 44 cycles after release. The readbacks with Translation removed and restored observed 6 and 14 live manager cycles respectively, with empty sources and the same totals. All four language changes preserved 768 visible items in the first barrel on both enabled boots. The probe compared normalized item bytes and counts per lane. The 408 measured transfer ticks had p95 3.49 ms, p99 15.23 ms and one tick over 50 ms at 78.73 ms. This was a functional transfer test without a matched performance control.

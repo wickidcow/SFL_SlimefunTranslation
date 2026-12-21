@@ -1,4 +1,6 @@
-# Connected inventory test for Paper 26.3
+# Connected inventory tests for Slimefun Legacy
+
+See [ViaVersion tests](BRIDGE.md) for newer client protocols on the 26.3 server. The ordinary single-JVM mode uses the server's native protocol. Use the same Paper version for compiling and running each wire jar.
 
 Use a disposable instance only. Never install TranslationWireTest on a shared server. It registers two temporary recipes, grants a fixture user preview access, changes game modes and resets the fixture inventory. It is built separately and excluded from the Translation jar.
 

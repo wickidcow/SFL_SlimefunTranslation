@@ -35,6 +35,16 @@ final class Wire {
     java.util.logging.Logger getLogger() { return plugin.getLogger(); }
     void reportTicks() { plugin.reportTicks(); }
 
+    Bridge bridge;
+    private boolean serverOnly() { return bridge != null && bridge.server; }
+    private boolean clientOnly() { return bridge != null && !bridge.server; }
+
+    void serve() throws Exception {
+        bindPlayer();
+        bridge.verifyProtocol(this);
+        exercise();
+    }
+
     CraftPlayer player;
     private io.netty.channel.Channel channel;
     private boolean modeSeen;
@@ -130,6 +140,10 @@ final class Wire {
                 break;
             }
         }
+        bindPlayer();
+    }
+
+    private void bindPlayer() throws Exception {
         main(() -> {
             player = (CraftPlayer) Objects.requireNonNull(Bukkit.getPlayerExact(name));
             player.setInvulnerable(true);
@@ -140,12 +154,17 @@ final class Wire {
     }
 
     void main(Runnable op) throws Exception {
+        if (bridge != null) {
+            bridge.before();
+            if (!bridge.server) return;
+        }
         var done = new CompletableFuture<Void>();
         Bukkit.getScheduler().runTask(plugin, () -> {
             try { op.run(); done.complete(null); }
             catch (Throwable error) { done.completeExceptionally(error); }
         });
         done.get(6, TimeUnit.SECONDS);
+        if (bridge != null) bridge.after();
     }
 
     void sync() throws Exception { sync(false); }
@@ -157,6 +176,7 @@ final class Wire {
             if (refresh) player.updateInventory();
             player.getHandle().connection.send(new ClientboundPingPacket(id));
         });
+        if (serverOnly()) return;
         while (true) {
             var p = read();
             if (watchCreative && p instanceof ClientboundGameEventPacket game
@@ -182,6 +202,11 @@ final class Wire {
     }
 
     private void click(int slot, int button, ContainerInput input, int carry, int... changes) throws Exception {
+        if (serverOnly()) {
+            sync();
+            sync();
+            return;
+        }
         var changed = new Int2ObjectOpenHashMap<HashedStack>();
         for (int i = 0; i < changes.length; i += 2) {
             int pos = changes[i], count = changes[i + 1];
@@ -198,6 +223,7 @@ final class Wire {
     private ItemStack sample;
 
     private void visible(ItemStack stack, boolean translated) {
+        if (serverOnly()) return;
         require(!stack.isEmpty(), "empty display stack");
         String title = stack.get(CUSTOM_NAME).getString();
         require(title.equals(translated ? "Test diamond" : "Synthetic Diamond"), "title " + title);
@@ -218,7 +244,7 @@ final class Wire {
             }
             validate(player.getItemOnCursor(), carried, label + " cursor");
         });
-        getLogger().info("WIRE PASS " + label);
+        if (!clientOnly()) getLogger().info("WIRE PASS " + label);
     }
 
     void validate(org.bukkit.inventory.ItemStack item, int count, String stage) {
@@ -262,7 +288,7 @@ final class Wire {
             var stack = player.getOpenInventory().getItem(9);
             require(stack.getType() == Material.GRANITE && stack.getAmount() == 1, "ingredient recovery");
         });
-        getLogger().info("WIRE PASS blocked recipe");
+        if (!clientOnly()) getLogger().info("WIRE PASS blocked recipe");
     }
 
     void roundTrip(org.bukkit.inventory.Inventory inv, int amount, String label) throws Exception {
@@ -313,6 +339,11 @@ final class Wire {
     }
 
     void ready() throws Exception {
+        if (bridge != null) {
+            for (int i = 0; i < 5; i++) sync();
+            main(() -> require(attached() == active, "wrong backend handler"));
+            return;
+        }
         if (active) {
             boolean ready = false;
             for (int i = 0; i < 3600 && !ready; i++) {
@@ -337,7 +368,7 @@ final class Wire {
             return;
         }
         if (Boolean.getBoolean("sft.resume")) {
-            main(player::updateInventory);
+            main(() -> player.updateInventory());
             sync();
             verify("persisted inventory", 0, 0, 10, 6, 12, 1, 13, 1);
             sample = slots[10];
@@ -410,10 +441,10 @@ final class Wire {
             main(() -> player.setGameMode(GameMode.CREATIVE));
             sync();
             sync();
-            require(modeSeen, "missing creative mode change");
+            if (!serverOnly()) require(modeSeen, "missing creative mode change");
             watchCreative = false;
             visible(slots[10], false);
-            send(new ServerboundSetCreativeModeSlotPacket(10, slots[10]));
+            if (!serverOnly()) send(new ServerboundSetCreativeModeSlotPacket(10, slots[10]));
             sync();
             sync();
             verify("creative echo " + i, 0, 0, 10, 6, 12, 1, 13, 1);
@@ -430,7 +461,7 @@ final class Wire {
         main(() -> player.setGameMode(GameMode.CREATIVE));
         sync();
         sync();
-        require(modeSeen, "missing transition with cursor");
+        if (!serverOnly()) require(modeSeen, "missing transition with cursor");
         watchCreative = false;
         visible(cursor, false);
         verify("creative holding", 0, 1, 10, 6, 12, 1);
@@ -441,7 +472,10 @@ final class Wire {
         click(13, 0, ContainerInput.PICKUP, 0, 13, 1);
         verify("survival restored", 0, 0, 10, 6, 12, 1, 13, 1);
         main(this::reportTicks);
-        getLogger().info("WIRE COMPLETE translation=" + active);
+        if (bridge != null) bridge.finish();
+        if (clientOnly()) getLogger().info("BRIDGE CLIENT PASS run=" + bridge.runId() + " protocol=" + SharedConstants.getProtocolVersion()
+                + " translation=" + active + " resume=" + Boolean.getBoolean("sft.resume"));
+        else getLogger().info("WIRE COMPLETE translation=" + active);
     }
 
     void measure(boolean enabled) { plugin.measuring = enabled; }

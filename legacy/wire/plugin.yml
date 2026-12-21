@@ -3,4 +3,4 @@ main: test.WirePlugin
 version: '1'
 api-version: '1.21'
 depend: [Slimefun]
-softdepend: [SlimefunLegacyTranslation, Networks, QuickShop-Hikari]
+softdepend: [SlimefunLegacyTranslation, Networks, QuickShop-Hikari, ViaVersion]

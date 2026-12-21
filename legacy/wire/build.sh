@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-sources=(WirePlugin.java Group.java Wire.java CargoFlow.java)
+sources=(WirePlugin.java Group.java Wire.java CargoFlow.java Bridge.java)
 if [[ ${1:-} == storage ]]; then
     : "${NETWORKS_JAR:?}" "${QUICKSHOP_JAR:?}"
     sources+=(Storage.java)

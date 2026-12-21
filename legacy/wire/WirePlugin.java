@@ -53,7 +53,9 @@ public final class WirePlugin extends JavaPlugin implements Listener {
             var registry = ((CraftServer) Bukkit.getServer()).getServer().registryAccess();
             Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
                 try {
-                    if (group) new Group(this, template, active).run(port, registry);
+                    String role = System.getProperty("sft.bridge");
+                    if (role != null) Bridge.run(new Wire(this, "SftWireTest", template, active), registry, role);
+                    else if (group) new Group(this, template, active).run(port, registry);
                     else new Wire(this, "SftWireTest", template, active).connect(port, registry, null, -1);
                 } catch (Throwable t) {
                     getLogger().log(Level.SEVERE, "WIRE FAIL", t);
