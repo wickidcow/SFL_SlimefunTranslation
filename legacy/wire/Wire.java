@@ -96,6 +96,7 @@ final class Wire {
 
     // Only the disposable single-client mode test records inventory frames.
     private Map<String, byte[]> modeFrames;
+    private Map<String, byte[]> javaFrames;
     private byte[] lastFull;
     private boolean captureRequests;
     private net.minecraft.core.RegistryAccess registries;
@@ -105,6 +106,15 @@ final class Wire {
         require(lastFull != null, "no inventory refresh for " + mode);
         modeFrames.put(mode + modeFrames.size(), lastFull);
         lastFull = null;
+    }
+
+    // Only the disposable native player fixture. Never save real players' inventory contents.
+    private void captureJava(String stage) throws Exception {
+        if (javaFrames == null) return;
+        lastFull = null;
+        sync(true);
+        require(lastFull != null && window == 0, "missing player frame at " + stage);
+        require(javaFrames.putIfAbsent(stage, lastFull) == null, "duplicate stage " + stage);
     }
 
     private Packet<?> read() throws IOException {
@@ -117,7 +127,8 @@ final class Wire {
         var buf = Unpooled.wrappedBuffer(in.readNBytes(n));
         try {
             var packet = rx.codec().decode(buf);
-            if ((captureRequests || modeFrames != null) && packet instanceof ClientboundContainerSetContentPacket full
+            if ((captureRequests || modeFrames != null || javaFrames != null)
+                    && packet instanceof ClientboundContainerSetContentPacket full
                     && full.containerId() == 0) {
                 buf.readerIndex(0);
                 VarInt.read(buf); // Strip only the packet ID, keep the received body verbatim.
@@ -488,10 +499,15 @@ final class Wire {
             getLogger().info("STORAGE COMPLETE translation=" + active);
             return;
         }
+        if (Boolean.getBoolean("sft.javaFixtures")) {
+            require(bridge == null && name.equals("SftWireTest"), "unexpected Java fixture player");
+            javaFrames = new LinkedHashMap<>();
+        }
         if (Boolean.getBoolean("sft.resume")) {
             main(() -> player.updateInventory());
             sync();
             verify("persisted inventory", 0, 0, 10, 6, 12, 1, 13, 1);
+            captureJava("persisted");
             sample = slots[10];
             visible(sample, active);
             click(10, 0, ContainerInput.PICKUP, 6, 10, 0);
@@ -508,6 +524,7 @@ final class Wire {
             sample = slots[9];
             click(9, 0, ContainerInput.PICKUP, 1, 9, 0);
             click(1, 0, ContainerInput.PICKUP, 0, 1, 1);
+            captureJava("fresh");
             sample = slots[0];
             visible(sample, active);
             click(0, 0, ContainerInput.PICKUP, 4);
@@ -556,6 +573,8 @@ final class Wire {
         verify("right drag", 0, 2, 10, 4, 12, 1, 13, 1);
         click(10, 0, ContainerInput.PICKUP, 0, 10, 6);
         verify("merge", 0, 0, 10, 6, 12, 1, 13, 1);
+        captureJava("merged");
+        if (javaFrames != null && active) modeFrames = new LinkedHashMap<>();
         if (Boolean.getBoolean("sft.bedrockFixtures") && active && bridge == null
                 && name.equals("SftWireTest") && SharedConstants.getProtocolVersion() == 777)
             modeFrames = new LinkedHashMap<>();
@@ -583,6 +602,7 @@ final class Wire {
         }
         click(13, 0, ContainerInput.PICKUP, 1, 13, 0);
         verify("holding before mode change", 0, 1, 10, 6, 12, 1);
+        captureJava("holding");
         lastFull = null;
         modeSeen = false;
         watchCreative = true;
@@ -602,7 +622,21 @@ final class Wire {
         click(13, 0, ContainerInput.PICKUP, 0, 13, 1);
         verify("survival restored", 0, 0, 10, 6, 12, 1, 13, 1);
         main(this::reportTicks);
-        if (modeFrames != null) {
+        if (javaFrames != null) {
+            boolean resume = Boolean.getBoolean("sft.resume");
+            require(javaFrames.size() == (resume ? 4 : 2), "missing inventory capture");
+            if (active) {
+                require(modeFrames.size() == 8, "missing mode changes");
+                javaFrames.putAll(modeFrames);
+            }
+            String stage = !active ? "removed" : resume ? "restored" : "installed";
+            var root = Files.createDirectories(plugin.getDataFolder().toPath().resolve("java-"
+                    + SharedConstants.getProtocolVersion()));
+            var dir = Files.createDirectory(root.resolve(stage));
+            for (var frame : javaFrames.entrySet())
+                Files.write(dir.resolve(frame.getKey() + ".bin"), frame.getValue());
+            getLogger().info("JAVA CAPTURE " + stage + " frames=" + javaFrames.size());
+        } else if (modeFrames != null) {
             require(modeFrames.size() == 8, "incomplete mode capture");
             var root = Files.createDirectories(plugin.getDataFolder().toPath());
             var dir = Files.createDirectory(root.resolve("bedrock"));

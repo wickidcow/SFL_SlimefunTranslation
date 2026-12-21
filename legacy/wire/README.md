@@ -1,5 +1,7 @@
 # Connected inventory tests for Slimefun Legacy
 
+The optional [Java client replay](../client/README.md) uses the installed, removed and restored native runs to check tooltips, cursor and slot agreement, drag eligibility, saved-stack merges and creative echoes with the matching vanilla client libraries. It requires a fresh disposable fixture and `-Dsft.javaFixtures=true` on each boot.
+
 See [ViaVersion tests](BRIDGE.md) for newer client protocols on the 26.3 server. The ordinary single-JVM mode uses the server's native protocol. Use the same Paper version for compiling and running each wire jar.
 
 Use a disposable instance only. Never install TranslationWireTest on a shared server. It registers two temporary recipes, grants a fixture user preview access, changes game modes and resets the fixture inventory. It is built separately and excluded from the Translation jar.

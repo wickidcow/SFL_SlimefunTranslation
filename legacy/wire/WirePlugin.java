@@ -73,6 +73,11 @@ public final class WirePlugin extends JavaPlugin implements Listener {
         if (!Boolean.getBoolean("sft.disposable") || !Bukkit.getIp().equals("127.0.0.1")
                 || Bukkit.getOnlineMode() || !Bukkit.getOnlinePlayers().isEmpty()) return;
         String loadRole = System.getProperty("sft.groupRole");
+        if (Boolean.getBoolean("sft.javaFixtures"))
+            require(Bukkit.hasWhitelist() && !group && loadRole == null && System.getProperty("sft.bridge") == null
+                    && !Boolean.getBoolean("sft.storage") && !Boolean.getBoolean("sft.cargo")
+                    && !Boolean.getBoolean("sft.bedrockFixtures") && !Boolean.getBoolean("sft.geyserRequests"),
+                    "Java capture requires an isolated native inventory test");
         if (loadRole != null) {
             require(group && Set.of("server", "client").contains(loadRole) && Bukkit.hasWhitelist()
                     && System.getProperty("sft.bridge") == null && !Boolean.getBoolean("sft.storage")
