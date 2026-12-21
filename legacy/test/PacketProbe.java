@@ -31,14 +31,23 @@ final class PacketProbe {
         require(item.get(LORE).lines().getFirst().getString().equals("Lookup only"), "lore");
     }
 
+    static boolean ready() throws Exception {
+        var plugin = Bukkit.getPluginManager().getPlugin("SlimefunLegacyTranslation");
+        var sessions = field(plugin, "sessions");
+        return sessions != null && field(sessions, "rules") != null;
+    }
+
     static void check() throws Exception {
         var plugin = Bukkit.getPluginManager().getPlugin("SlimefunLegacyTranslation");
         var sessions = field(plugin, "sessions");
+        var catalogs = (Map<?, ?>) field(sessions, "rules");
+        var english = (Map<?, ?>) catalogs.get("en");
+        require(english != null && english.containsKey("REINFORCED_ALLOY_INGOT"), "missing English fixture");
         var type = plugin.getClass().getClassLoader().loadClass("dev.albionmc.translation.InventoryView");
         var ctor = type.getDeclaredConstructor(String.class, Map.class, boolean.class);
         ctor.setAccessible(true);
         var channel = new EmbeddedChannel((ChannelHandler) ctor.newInstance(
-                field(sessions, "key"), field(sessions, "rules"), true));
+                field(sessions, "key"), english, true));
         var input = CraftItemStack.asNMSCopy(SlimefunItem.getById("REINFORCED_ALLOY_INGOT").getItem());
         input.setCount(17);
         var snapshot = CraftItemStack.asBukkitCopy(input).serializeAsBytes();
@@ -92,7 +101,7 @@ final class PacketProbe {
         require(!channel.finishAndReleaseAll(), "extra output");
         plugin.getLogger().info("PASS outbound packet and codec checks");
         var load = new ClientboundContainerSetContentPacket(2, 10, Collections.nCopies(54, input), input);
-        var handler = (ChannelHandler) ctor.newInstance(field(sessions, "key"), field(sessions, "rules"), true);
+        var handler = (ChannelHandler) ctor.newInstance(field(sessions, "key"), english, true);
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             var stress = new EmbeddedChannel(handler);
             long start = System.nanoTime();

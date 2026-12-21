@@ -1,13 +1,11 @@
 package test;
 
-import io.github.thebusybiscuit.slimefun4.api.items.SlimefunItem;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.io.*;
 import java.net.Socket;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.logging.Level;
 import net.minecraft.SharedConstants;
 import net.minecraft.network.*;
 import net.minecraft.network.protocol.Packet;
@@ -20,27 +18,23 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import org.bukkit.*;
-import org.bukkit.craftbukkit.CraftServer;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
-import org.bukkit.event.*;
-import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.inventory.ShapelessRecipe;
-import org.bukkit.plugin.java.JavaPlugin;
 import static net.minecraft.core.component.DataComponents.*;
 
-public final class Wire extends JavaPlugin implements Listener {
-    @EventHandler(priority = EventPriority.LOWEST)
-    public void join(PlayerJoinEvent e) {
-        if (name.equals(e.getPlayer().getName())) e.getPlayer().addAttachment(this, "sft.inventory", true);
-    }
-    private final List<Double> ticks = new ArrayList<>();
-    private boolean measuring;
-    @EventHandler
-    public void tick(com.destroystokyo.paper.event.server.ServerTickEndEvent event) {
-        if (measuring) ticks.add(event.getTickDuration());
+final class Wire {
+    final WirePlugin plugin;
+    private final String name;
+
+    Wire(WirePlugin plugin, String name, org.bukkit.inventory.ItemStack template, boolean active) {
+        this.plugin = plugin;
+        this.name = name;
+        this.template = template;
+        this.active = active;
     }
 
-    private final String name = "SftWireTest";
+    java.util.logging.Logger getLogger() { return plugin.getLogger(); }
+    void reportTicks() { plugin.reportTicks(); }
+
     CraftPlayer player;
     private io.netty.channel.Channel channel;
     private boolean modeSeen;
@@ -56,36 +50,16 @@ public final class Wire extends JavaPlugin implements Listener {
     private int window;
     private ItemStack cursor = ItemStack.EMPTY;
 
-    @Override public void onEnable() {
-        if (!Boolean.getBoolean("sft.disposable") || !Bukkit.getIp().equals("127.0.0.1")
-                || Bukkit.getOnlineMode() || !Bukkit.getOnlinePlayers().isEmpty()) return;
-        Bukkit.getPluginManager().registerEvents(this, this);
-        active = Bukkit.getPluginManager().isPluginEnabled("SlimefunLegacyTranslation");
-        Bukkit.getScheduler().runTaskLater(this, () -> {
-            template = SlimefunItem.getById("SYNTHETIC_DIAMOND").getItem().clone();
-            template.setAmount(1);
-            var result = template.clone();
-            result.setAmount(4);
-            require(Bukkit.addRecipe(new ShapelessRecipe(new NamespacedKey(this, "test"), result)
-                    .addIngredient(Material.DIRT)), "recipe");
-            var ingot = SlimefunItem.getById("REINFORCED_ALLOY_INGOT").getItem().clone();
-            require(Bukkit.addRecipe(new ShapelessRecipe(new NamespacedKey(this, "blocked"), ingot)
-                    .addIngredient(Material.GRANITE)), "blocked recipe");
-            int port = Bukkit.getPort();
-            var registry = ((CraftServer) Bukkit.getServer()).getServer().registryAccess();
-            Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
-                try (var socket = new Socket("127.0.0.1", port)) {
-                    socket.setSoTimeout(9000);
-                    socket.setTcpNoDelay(true);
-                    in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
-                    out = socket.getOutputStream();
-                    login(port, registry);
-                    exercise();
-                } catch (Throwable t) {
-                    getLogger().log(Level.SEVERE, "WIRE FAIL", t);
-                }
-            });
-        }, 65);
+    void connect(int port, net.minecraft.core.RegistryAccess registry, Group group, int index) throws Exception {
+        try (var socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(9000);
+            socket.setTcpNoDelay(true);
+            in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
+            out = socket.getOutputStream();
+            login(port, registry);
+            if (group == null) exercise();
+            else group.exercise(this, index);
+        }
     }
 
     private static void require(boolean ok, String why) {
@@ -167,16 +141,22 @@ public final class Wire extends JavaPlugin implements Listener {
 
     void main(Runnable op) throws Exception {
         var done = new CompletableFuture<Void>();
-        Bukkit.getScheduler().runTask(this, () -> {
+        Bukkit.getScheduler().runTask(plugin, () -> {
             try { op.run(); done.complete(null); }
             catch (Throwable error) { done.completeExceptionally(error); }
         });
         done.get(6, TimeUnit.SECONDS);
     }
 
-    void sync() throws Exception {
+    void sync() throws Exception { sync(false); }
+
+    private int frames;
+    private void sync(boolean refresh) throws Exception {
         int id = ++marker;
-        main(() -> player.getHandle().connection.send(new ClientboundPingPacket(id)));
+        main(() -> {
+            if (refresh) player.updateInventory();
+            player.getHandle().connection.send(new ClientboundPingPacket(id));
+        });
         while (true) {
             var p = read();
             if (watchCreative && p instanceof ClientboundGameEventPacket game
@@ -187,6 +167,7 @@ public final class Wire extends JavaPlugin implements Listener {
             }
             if (p instanceof ClientboundPingPacket ping && ping.getId() == id) return;
             if (p instanceof ClientboundContainerSetContentPacket c) {
+                frames++;
                 window = c.containerId();
                 state = c.stateId();
                 cursor = c.carriedItem();
@@ -331,21 +312,25 @@ public final class Wire extends JavaPlugin implements Listener {
         getLogger().info("STORAGE PASS " + label);
     }
 
-    private void exercise() throws Exception {
+    void ready() throws Exception {
         if (active) {
             boolean ready = false;
-            for (int i = 0; i < 600 && !ready; i++) {
+            for (int i = 0; i < 3600 && !ready; i++) {
                 sync();
                 ready = channel.pipeline().get("sft_english") != null;
             }
             require(ready, "missing outbound handler");
         }
+    }
+
+    private void exercise() throws Exception {
+        ready();
         if (Boolean.getBoolean("sft.cargo")) {
             new CargoFlow(this).run();
             return;
         }
         if (Boolean.getBoolean("sft.storage")) {
-            main(() -> measuring = true);
+            main(() -> plugin.measuring = true);
             Class.forName("test.Storage").getDeclaredMethod("run", Wire.class).invoke(null, this);
             main(this::reportTicks);
             getLogger().info("STORAGE COMPLETE translation=" + active);
@@ -384,7 +369,7 @@ public final class Wire extends JavaPlugin implements Listener {
         blockedRecipe();
         sync();
         main(() -> {
-            measuring = true;
+            plugin.measuring = true;
             player.getOpenInventory().setItem(1, null);
             player.getOpenInventory().setItem(9, new org.bukkit.inventory.ItemStack(Material.DIRT, 2));
             player.updateInventory();
@@ -459,7 +444,51 @@ public final class Wire extends JavaPlugin implements Listener {
         getLogger().info("WIRE COMPLETE translation=" + active);
     }
 
-    void measure(boolean enabled) { measuring = enabled; }
+    void measure(boolean enabled) { plugin.measuring = enabled; }
+
+    boolean attached() { return channel.pipeline().get("sft_english") != null; }
+
+    void french() throws Exception {
+        var info = ClientInformation.createDefault();
+        send(new ServerboundClientInformationPacket(new ClientInformation("fr_ca", info.viewDistance(),
+                info.chatVisibility(), info.chatColors(), info.modelCustomisation(), info.mainHand(),
+                info.textFilteringEnabled(), info.allowsListing(), info.particleStatus())));
+        for (int i = 0; i < 5; i++) sync();
+    }
+
+    void snapshot(int index) throws Exception {
+        int previous = frames;
+        sync(true);
+        require(frames > previous && window > 0 && cursor.isEmpty(), name + " missing chest snapshot");
+        for (int i = 0; i < 54; i++) {
+            var item = slots[i];
+            require(item.getCount() == i + 1, name + " slot " + i);
+            if (active && index % 2 == 1) {
+                require("Diamant synthétique".equals(item.get(CUSTOM_NAME).getString()), name + " French name");
+                var lines = item.get(LORE).lines();
+                require(lines.size() == 1 && "Aperçu seulement".equals(lines.getFirst().getString()), name + " French lore");
+            } else visible(item, active && index != 0);
+        }
+    }
+
+    void contest() throws Exception {
+        sample = slots[53];
+        click(53, 0, ContainerInput.PICKUP, 54, 53, 0);
+    }
+
+    void confirmWinner(boolean winner) throws Exception {
+        int previous = frames;
+        sync(true);
+        require(frames > previous && window > 0 && slots[53].isEmpty(), name + " contested slot");
+        require(cursor.getCount() == (winner ? 54 : 0), name + " contested cursor");
+    }
+
+    void pick(int index, boolean take) throws Exception {
+        if (take) sample = slots[index];
+        int amount = index + 1;
+        click(index, 0, ContainerInput.PICKUP, take ? amount : 0, index, take ? 0 : amount);
+        require(cursor.getCount() == (take ? amount : 0), name + " cursor count");
+    }
 
     void switchLanguages(int amount) throws Exception {
         if (!Boolean.getBoolean("sft.locales")) return;
@@ -499,10 +528,4 @@ public final class Wire extends JavaPlugin implements Listener {
         require(seen == amount, "displayed " + seen + " expected " + amount);
     }
 
-    void reportTicks() {
-        measuring = false;
-        Collections.sort(ticks);
-        getLogger().info("WIRE ticks=" + ticks.size() + " p95ms=" + ticks.get((int)(ticks.size()*0.95))
-                + " maxms=" + ticks.getLast() + " over50ms=" + ticks.stream().filter(t -> t > 50).count());
-    }
 }

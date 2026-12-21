@@ -56,8 +56,8 @@ final class CargoFlow implements Listener {
 
     private void setup() {
         world = w.player.getWorld();
-        for (int i = 0; i < 2; i++) world.getChunkAt(i, 0).addPluginChunkTicket(w);
-        Bukkit.getPluginManager().registerEvents(this, w);
+        for (int i = 0; i < 2; i++) world.getChunkAt(i, 0).addPluginChunkTicket(w.plugin);
+        Bukkit.getPluginManager().registerEvents(this, w.plugin);
         for (int i = 0; i < LANES; i++) {
             sources[i] = barrel(at(12+i, 6));
             targets[i] = barrel(at(19-i, 10));
@@ -139,8 +139,8 @@ final class CargoFlow implements Listener {
     private void readback() throws Exception {
         w.main(() -> {
             world = w.player.getWorld();
-            for (int i = 0; i < 2; i++) world.getChunkAt(i, 0).addPluginChunkTicket(w);
-            Bukkit.getPluginManager().registerEvents(this, w);
+            for (int i = 0; i < 2; i++) world.getChunkAt(i, 0).addPluginChunkTicket(w.plugin);
+            Bukkit.getPluginManager().registerEvents(this, w.plugin);
             for (int i = 0; i < LANES; i++) {
                 sources[i] = ((Barrel)at(12+i, 6).getState()).getInventory();
                 targets[i] = ((Barrel)at(19-i, 10).getState()).getInventory();

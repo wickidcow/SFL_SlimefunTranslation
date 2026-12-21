@@ -1,0 +1,72 @@
+package test;
+
+import io.github.thebusybiscuit.slimefun4.api.items.SlimefunItem;
+import java.util.*;
+import java.util.logging.Level;
+import org.bukkit.*;
+import org.bukkit.craftbukkit.CraftServer;
+import org.bukkit.event.*;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.plugin.java.JavaPlugin;
+
+public final class WirePlugin extends JavaPlugin implements Listener {
+    private final boolean group = Boolean.getBoolean("sft.group");
+    private ItemStack template;
+    private boolean active;
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void join(PlayerJoinEvent event) {
+        String name = event.getPlayer().getName();
+        if (group ? name.matches("SftLoad[1-7]") : name.equals("SftWireTest"))
+            event.getPlayer().addAttachment(this, "sft.inventory", true);
+    }
+    private final List<Double> ticks = new ArrayList<>();
+    boolean measuring;
+    @EventHandler
+    public void tick(com.destroystokyo.paper.event.server.ServerTickEndEvent event) {
+        if (measuring) ticks.add(event.getTickDuration());
+    }
+
+    @Override public void onEnable() {
+        if (!Boolean.getBoolean("sft.disposable") || !Bukkit.getIp().equals("127.0.0.1")
+                || Bukkit.getOnlineMode() || !Bukkit.getOnlinePlayers().isEmpty()) return;
+        Bukkit.getPluginManager().registerEvents(this, this);
+        active = Bukkit.getPluginManager().isPluginEnabled("SlimefunLegacyTranslation");
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            template = SlimefunItem.getById("SYNTHETIC_DIAMOND").getItem().clone();
+            template.setAmount(1);
+            var result = template.clone();
+            result.setAmount(4);
+            require(Bukkit.addRecipe(new ShapelessRecipe(new NamespacedKey(this, "test"), result)
+                    .addIngredient(Material.DIRT)), "recipe");
+            var ingot = SlimefunItem.getById("REINFORCED_ALLOY_INGOT").getItem().clone();
+            require(Bukkit.addRecipe(new ShapelessRecipe(new NamespacedKey(this, "blocked"), ingot)
+                    .addIngredient(Material.GRANITE)), "blocked recipe");
+            int port = Bukkit.getPort();
+            var registry = ((CraftServer) Bukkit.getServer()).getServer().registryAccess();
+            Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+                try {
+                    if (group) new Group(this, template, active).run(port, registry);
+                    else new Wire(this, "SftWireTest", template, active).connect(port, registry, null, -1);
+                } catch (Throwable t) {
+                    getLogger().log(Level.SEVERE, "WIRE FAIL", t);
+                }
+            });
+        }, group ? 480 : 65);
+    }
+
+    private static void require(boolean ok, String why) {
+        if (!ok) throw new IllegalStateException(why);
+    }
+
+    void reportTicks() {
+        measuring = false;
+        if (ticks.isEmpty()) throw new IllegalStateException("No tick samples");
+        Collections.sort(ticks);
+        getLogger().info("WIRE ticks=" + ticks.size() + " p95ms=" + ticks.get((int)(ticks.size()*0.95))
+                + " maxms=" + ticks.getLast() + " over50ms=" + ticks.stream().filter(t -> t > 50).count());
+        ticks.clear();
+    }
+}

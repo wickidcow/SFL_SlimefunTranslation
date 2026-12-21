@@ -33,3 +33,28 @@ The multilingual build then read the same world. The client changed language wit
 ## Connected regression on Legacy 4.1.85
 
 The multilingual jar ran the crafting, shift, drag and mode-change sequence in the disposable Cargo world with Networks 1.0.72 and QuickShop-Hikari 6.3.0.5 present. Initial run, removal and restoration all passed. Both restarts merged eight saved diamonds with four fresh ones. No sampled interaction tick exceeded 50 ms. The initial 83 ticks had a 9.06 ms p95, the 86 removed ticks had a 21.40 ms p95 and the 82 restored ticks had a 7.16 ms p95. These samples exclude startup and do not establish a performance benefit.
+
+## Eight clients sharing one chest
+
+Use the same loopback setup on a separate disposable world. Keep all non-test players out. Add the offline users SftLoad0 through SftLoad7 to the whitelist, keep at least eight slots free and copy en.json from this directory into the Translation data directory and fr.json and fr_ca.json into its locales subdirectory. Use the normal wire build with `-Dsft.disposable=true -Dsft.group=true` and no other test flags. Run with and without the separate Translation jar, restarting between runs. The client connections start 480 ticks after enable. Let each run finish with GROUP PASS, check for failures and stop cleanly. Discard the fixture after a failed interaction.
+
+The test opens the same 54-slot chest of 1,485 synthetic diamonds for all eight players. SftLoad0 has no preview permission. Three players get English overrides and four request Canadian French. Without Translation every player must see original text. First-join guides are preserved. The test compares serialized player inventories, each chest slot and the amounts and normalized serialized bytes on cursors. It requires a full packet on each requested refresh.
+
+After 20 warm-up snapshots, each client requests 240 snapshots and checks all 54 names, lore and counts. The timed interval includes the local client decoding and scheduler load. Clients then make ten simultaneous pickup and return cycles on distinct slots. Finally all eight clients predict pickup of the same 54-item stack. Exactly one server cursor must hold it, and a full refresh must reconcile all eight client cursors before the winner returns the stack. This repeats ten times. Click checks and server-side byte comparisons are outside the measured refresh interval.
+
+### Results on the pinned preview
+
+Paper 26.3 build 273, published Legacy 4.1.85, Networks 1.0.72, three active processors and Java 25. Both runs used the same isolated flat world and fixed 960 MiB heap with G1. The development jar was built from 7594e06e3717 and matched the release staging checksum in STORAGE.md.
+
+| Translation | Snapshots | Display stacks checked | Measured ticks | p95 ms | Max ms | Over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Installed | 1,920 | 103,680 | 242 | 11.02 | 58.57 | 1 |
+| Removed | 1,920 | 103,680 | 242 | 12.91 | 65.99 | 2 |
+
+Both runs passed 160 individual slot clicks and ten contested pickups followed by returns. Each contested round had one winning cursor. After each return all 1,485 items were present with matching metadata. All eight personal inventories matched their starting bytes. The permission and language checks passed. The initial harness assumed empty inventories, which failed before measurement. The final version records and compares starting inventories instead.
+
+Earlier refresh and individual-slot tests with Serial GC also passed. One tick exceeded 50 ms in each of those runs, with maxima of 73.48 ms installed and 111.98 ms removed. The results do not isolate GC, prove an improvement or establish sustained production TPS. There was no external latency, real game UI, protocol bridge or economy settlement. Keep this test plugin out of release assets.
+
+The separate StackProbe on this server passed the codec and 914 template checks with three loaded language catalogs. It checked 110,000 outbound display copies in 157 ms on a worker thread. This microbenchmark excludes network encoding and is separate from the connected measurements above.
+
+After separating connection state from the test plugin, the original one-client resume suite passed all 20 checks. Its 83 sampled ticks had a maximum of 9.11 ms. The Cargo readback again preserved 3,216 units and all four locale checks passed with 768 items visible.

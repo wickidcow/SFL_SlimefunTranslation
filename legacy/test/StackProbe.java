@@ -17,13 +17,22 @@ public final class StackProbe extends JavaPlugin {
             for (var item : Slimefun.getRegistry().getAllSlimefunItems())
                 before.put(item.getId(), item.getItem().serializeAsBytes());
         }, 5);
+        awaitCatalog(0);
+    }
+
+    private void awaitCatalog(int seconds) {
         Bukkit.getScheduler().runTaskLater(this, () -> {
             try {
+                if (Bukkit.getPluginManager().isPluginEnabled("SlimefunLegacyTranslation") && !PacketProbe.ready()) {
+                    if (seconds >= 180) throw new IllegalStateException("Timed out waiting for inventory rules");
+                    awaitCatalog(seconds + 1);
+                    return;
+                }
                 check();
             } catch (Exception ex) {
                 throw new IllegalStateException("Stack probe failed", ex);
             }
-        }, 320);
+        }, seconds == 0 ? 320 : 20);
     }
 
     private void check() throws Exception {

@@ -46,3 +46,35 @@ For the older control use a separate disposable world, run the initial and readb
 ## Multilingual build regression
 
 On the 4.1.85 fixture at x=8, the multilingual development jar with just the English test catalog passed all four readback checks. Quantum reported a successful two-item merge and a 64-item buffer. Of 132 ticks, p95 was 14.92 ms and the longest was 69.73 ms. One tick exceeded 50 ms. This run did not exercise Vault settlement or repair older Quantum stock.
+
+## Historical Quantum recovery on a disposable copy
+
+A separate test used the original failed 4.1.83 / 1.0.70 fixture after its unsuccessful upgrade. Only the independent copy received the explicit Doctor correction. Translation has no repair code. Untreated older stacks can still differ from fresh items.
+
+Tested on Paper 26.3 build 273, Java 25, 960 MiB maximum heap, Serial GC and three processors. The candidate builds still identify as 4.1.85 and 1.0.72. Use their exact digests to distinguish them from published jars.
+
+| Component | Source | SHA-256 |
+| --- | --- | --- |
+| Legacy | [PR 799, ab94258f691f](https://github.com/wickidcow/Slimefun-Legacy/actions/runs/50717947906) | `472864b85732655a28b624247afdf0da041c57340a6d3cf843ba80a39442585b` |
+| Networks | [PR 170, 307e13fa741f](https://github.com/wickidcow/SF_NetworksExp/actions/runs/50717962033) | `91cf8f2d2ce63164fe4fa2b30245ccbf65e95322ef8d80b16f48edc068430300` |
+| Translation preview | 7594e06e3717 | `8c41ff5b5e15032dd6155e93d0ceaf10c38e3af5c17ed5408ad7afe35081c8ef` |
+
+1. Preserve the stopped original. Use a disposable copy containing both the failed Synthetic Diamond store at x=7 and the known-good control at x=8, each at y=104, z=7 with 16 in reserve and 64 in output. Keep players and transfers out. Install the paired candidate jars. Leave both Translation and the test plugin out for the repair.
+2. On that copy with the chunk loaded, the console preview `sf doctor update quantum lore world 7 104 7` identified only historical lore and preserved the output. Confirming this single preview through Networks returned a verified save. Stop cleanly. Keep this repaired snapshot separate.
+3. Compare closed SQLite files. The first command below requires exactly one display-slot change matching the fresh control. The second requires zero changes between the repaired snapshot and each subsequent stopped copy. These checks cover the stored inventory blobs of all placed Quantum units in this fixture, not unrelated tables. They do not edit any database.
+4. Use the storage readback test above at x=7 with the paired candidates, QuickShop-Hikari 6.3.0.5 and Translation installed, removed, then restored. Always use readback mode. Verify all four paths and compare with the repaired snapshot after each clean shutdown.
+
+```bash
+python3 legacy/wire/check-quantum.py original.db repaired.db --doctor 'world;7:104:7' 'world;8:104:7'
+python3 legacy/wire/check-quantum.py repaired.db restarted.db
+```
+
+Only the target display slot 4 changed during the independent repair. Output slot 7 stayed byte-identical. All three connected runs passed backpack, Cargo, Quantum and QuickShop inventory checks. Fresh and cached diamonds merged into one stack of two. Each three-unit withdrawal and return conserved 80 units. All 14 Quantum slots across seven stores matched the repaired snapshot byte for byte after each restart. The original fixture stayed untouched. Negative checks rejected an unapproved display change, a missing repair, a modified output and a missing slot.
+
+| Translation | Ticks | p95 ms | Max ms | Over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Installed | 132 | 8.95 | 71.38 | 1 |
+| Removed | 140 | 36.99 | 104.78 | 6 |
+| Restored | 134 | 12.99 | 58.01 | 1 |
+
+Storage started earlier on the removed run because no handler needed to attach. These short samples include startup work. Do not use them to attribute delays or certify production TPS. Repeat with final release binaries.

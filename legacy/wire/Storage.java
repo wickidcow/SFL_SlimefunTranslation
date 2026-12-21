@@ -36,7 +36,7 @@ final class Storage {
         var s = new Storage(wire);
         wire.main(() -> {
             s.world = wire.player.getWorld();
-            s.world.getChunkAt(s.x >> 4, 0).addPluginChunkTicket(wire);
+            s.world.getChunkAt(s.x >> 4, 0).addPluginChunkTicket(wire.plugin);
         });
         int failures = 0;
         for (String test : List.of("backpack", "cargo", "quantum", "shop")) {
@@ -163,10 +163,12 @@ final class Storage {
             w.validate(output, buffered, "quantum output");
             check(cache.getAmountLong() + buffered == 80, "quantum count " + cache.getAmountLong() + "+" + buffered);
             var test = Bukkit.createInventory(null, 9);
-            test.addItem(cache.getItemStack().clone(), stack(1));
+            check(test.addItem(cache.getItemStack().clone(), stack(1)).isEmpty(), "merge leftovers");
             w.getLogger().info("QUANTUM similar=" + cache.getItemStack().isSimilar(stack(1))
                     + " merged=" + test.getItem(0).getAmount() + " buffered=" + buffered);
             w.validate(cache.getItemStack(), 1, "quantum template");
+            w.validate(test.getItem(0), 2, "quantum merged pair");
+            for (int i = 1; i < test.getSize(); i++) w.validate(test.getItem(i), 0, "quantum split " + i);
             var take = cache.withdrawItem(3);
             w.validate(take, 3, "quantum withdrawal");
             check(cache.getAmountLong() + buffered == 77, "quantum balance");
