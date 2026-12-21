@@ -78,3 +78,19 @@ Only the target display slot 4 changed during the independent repair. Output slo
 | Restored | 134 | 12.99 | 58.01 | 1 |
 
 Storage started earlier on the removed run because no handler needed to attach. These short samples include startup work. Do not use them to attribute delays or certify production TPS. Repeat with final release binaries.
+
+## Matching fresh and restarted Quantum controls, December 21, 2026
+
+The [corrected preview test](QUALIFICATION.md#corrected-supreme-english-preview-december-21-2026) used two fresh 26.4.1 worlds with the same core, Networks, QuickShop, Vault and isolated test ledger. The first followed the combined storage steps in QUALIFICATION.md. In the second world, omit Translation on both boots. Use the same x=8 column, initialize on boot one and add readback on boot two. Stop cleanly before copying each block-storage.db. Do not use live data.
+
+The strict comparison between creation and the first restart flagged slot 4. In **both** worlds its decompressed display item changed by exactly two bytes, the stored-count text from 80 to 16. Slot 7 remained byte-identical. The stored reserve was 16, the output count was 64 and voiding was false in all five snapshots. Both controls passed a fresh-stack merge and withdrawal and return of three. The display difference therefore occurs without Translation. Keep it visible in comparisons across different lifecycle stages. The same-stage comparisons below all passed with zero changes to either slot, the stored amount or the void setting.
+
+```sh
+python3 legacy/wire/test_quantum.py
+python3 legacy/wire/check-quantum.py installed.db control-created.db
+python3 legacy/wire/check-quantum.py removed.db control-restarted.db
+python3 legacy/wire/check-quantum.py restored.db control-restarted.db
+python3 legacy/wire/check-quantum.py removed.db restored.db
+```
+
+The verifier reads closed SQLite files only and now also checks stored_amount and void_excess. The unit tests use temporary synthetic databases. No Doctor command, stock repair or database rewrite was used on the test worlds.

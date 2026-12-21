@@ -37,29 +37,12 @@ public final class BedrockProbe {
 
     public static void main(String[] args) throws Exception {
         require(args.length == 2 && !GameProtocol.SUPPORTED_BEDROCK_PROTOCOLS.isEmpty(), "expected fixture and wire directories");
-        require(!Files.exists(Path.of("config.yml")) && !Files.exists(Path.of("extensions")),
-                "run only in a fresh test directory");
-        var bootstrap = new Bootstrap();
-        GeyserLocale.init(bootstrap);
-        bootstrap.config = bootstrap.loadConfig(GeyserRemoteConfig.class);
-        var geyser = GeyserImpl.load(bootstrap);
-        Registries.load();
-        MessageTranslator.init();
+        var geyser = initialize();
         var root = Path.of(args[0]);
         require(Integer.parseInt(Files.readString(root.resolve("protocol"))) == GameProtocol.getJavaProtocolVersion(),
                 "Java protocol mismatch");
         for (int protocol : GameProtocol.SUPPORTED_BEDROCK_PROTOCOLS) {
-            var session = mock(GeyserSession.class);
-            when(session.getGeyser()).thenReturn(geyser);
-            when(session.locale()).thenReturn("en_us");
-            when(session.protocolVersion()).thenReturn(protocol);
-            when(session.getItemMappings()).thenReturn(Registries.ITEMS.forVersion(protocol));
-            when(session.getBlockMappings()).thenReturn(BlockRegistries.BLOCKS.forVersion(protocol));
-            when(session.getMillisecondsPerTick()).thenReturn(50f);
-            var cache = new ComponentCache(BuiltInJavaRegistries.PROVIDER);
-            when(session.getComponentCache()).thenReturn(cache);
-            var bundles = new BundleCache(session);
-            when(session.getBundleCache()).thenReturn(bundles);
+            var session = session(geyser, protocol);
             var probe = new BedrockProbe(root, session);
             var original = probe.slot("original", 17, "Reinforced Alloy Ingot");
             var english = probe.slot("english", 17, "English test ingot", "Lookup only");
@@ -84,6 +67,44 @@ public final class BedrockProbe {
             System.out.println("PASS Bedrock " + protocol + " slots=5 full=4 connected=8 mixedViewStackable="
                     + InventoryUtils.canStack(original, english));
         }
+    }
+
+    static GeyserImpl initialize() {
+        require(!Files.exists(Path.of("config.yml")) && !Files.exists(Path.of("extensions")),
+                "run only in a fresh test directory");
+        var bootstrap = new Bootstrap();
+        GeyserLocale.init(bootstrap);
+        bootstrap.config = bootstrap.loadConfig(GeyserRemoteConfig.class);
+        var geyser = GeyserImpl.load(bootstrap);
+        Registries.load();
+        MessageTranslator.init();
+        return geyser;
+    }
+
+    static GeyserSession session(GeyserImpl geyser, int protocol) {
+        var session = mock(GeyserSession.class);
+        when(session.getGeyser()).thenReturn(geyser);
+        when(session.locale()).thenReturn("en_us");
+        when(session.protocolVersion()).thenReturn(protocol);
+        when(session.getItemMappings()).thenReturn(Registries.ITEMS.forVersion(protocol));
+        when(session.getBlockMappings()).thenReturn(BlockRegistries.BLOCKS.forVersion(protocol));
+        when(session.getMillisecondsPerTick()).thenReturn(50f);
+        var cache = new ComponentCache(BuiltInJavaRegistries.PROVIDER);
+        when(session.getComponentCache()).thenReturn(cache);
+        var bundles = new BundleCache(session);
+        when(session.getBundleCache()).thenReturn(bundles);
+        return session;
+    }
+
+    static org.cloudburstmc.protocol.bedrock.codec.BedrockCodec clientCodec(int protocol) {
+        return switch (protocol) {
+            case 2168 -> org.cloudburstmc.protocol.bedrock.codec.v2168.Bedrock_v2168_hotfix4.CODEC;
+            case 2169 -> org.cloudburstmc.protocol.bedrock.codec.v2169.Bedrock_v2169.CODEC;
+            case 2193 -> org.cloudburstmc.protocol.bedrock.codec.v2193.Bedrock_v2193.CODEC;
+            case 2225 -> org.cloudburstmc.protocol.bedrock.codec.v2225.Bedrock_v2225.CODEC;
+            case 2259 -> org.cloudburstmc.protocol.bedrock.codec.v2259.Bedrock_v2259.CODEC;
+            default -> throw new AssertionError("Missing client codec " + protocol);
+        };
     }
 
     private final Path root;
@@ -183,14 +204,7 @@ public final class BedrockProbe {
             codec.tryEncode(helper, wire, packet);
             var id = codec.getPacketDefinition(InventorySlotPacket.class).getId();
             // The receiver is a client. Geyser's server decoder rejects clientbound slots.
-            var client = switch (session.protocolVersion()) {
-                case 2168 -> org.cloudburstmc.protocol.bedrock.codec.v2168.Bedrock_v2168_hotfix4.CODEC;
-                case 2169 -> org.cloudburstmc.protocol.bedrock.codec.v2169.Bedrock_v2169.CODEC;
-                case 2193 -> org.cloudburstmc.protocol.bedrock.codec.v2193.Bedrock_v2193.CODEC;
-                case 2225 -> org.cloudburstmc.protocol.bedrock.codec.v2225.Bedrock_v2225.CODEC;
-                case 2259 -> org.cloudburstmc.protocol.bedrock.codec.v2259.Bedrock_v2259.CODEC;
-                default -> throw new AssertionError("Missing client codec " + session.protocolVersion());
-            };
+            var client = clientCodec(session.protocolVersion());
             var decoder = client.createHelper();
             decoder.setItemDefinitions(session.getItemMappings());
             decoder.setBlockDefinitions(session.getBlockMappings());

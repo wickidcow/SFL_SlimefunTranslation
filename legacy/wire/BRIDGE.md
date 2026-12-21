@@ -43,3 +43,14 @@ Each sequence passed the blocked recipe, crafting, shift-click stacking, both dr
 The six interaction intervals covered 87 sampled ticks each. None exceeded 50 ms. They exclude startup and cannot predict production performance. The verifier also rejected 20 invalid log combinations including swapped sessions, missing checks, protocol mismatches and incomplete shutdown.
 
 A native regression on Paper 26.4 build 71 with the same preview also passed 17, 20 and 20 checks using the updated test harness without a bridge role or ViaVersion. The worst measured interaction tick was 16.66 ms.
+
+## Corrected Supreme English preview, December 21, 2026
+
+The [updated preview and master core](QUALIFICATION.md#corrected-supreme-english-preview-december-21-2026) passed the same procedure using ViaVersion 5.13.2, G1, two active processors per JVM and 860 MiB maximum heap per JVM. The server ran Paper 26.3 build 273 and the two newer JVMs ran Paper 26.4 build 71 and 26.4.1 build 81. The protocol checks and log pairings passed on all six boots.
+
+| Client | Protocol to backend | Installed | Removed | Restored | Worst tick in boot order, ms |
+| --- | --- | ---: | ---: | ---: | --- |
+| 26.4 | 778 to 777 | 17 | 20 | 20 | 47.53 / 32.75 / 47.78 |
+| 26.4.1 | 779 to 777 | 17 | 20 | 20 | 56.02 / 25.97 / 13.91 |
+
+One measured tick on the first 26.4.1 boot exceeded 50 ms. These timings cover the short inventory interaction window only. Neither a graphical client nor the eventual 4.1.86 pair was tested.

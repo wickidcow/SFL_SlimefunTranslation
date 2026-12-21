@@ -1,5 +1,7 @@
 """Compare closed, disposable Legacy SQLite fixtures before and after a test."""
 import argparse
+import base64
+import binascii
 import contextlib
 from pathlib import Path
 import sqlite3
@@ -22,7 +24,23 @@ def snapshot(path):
         inventory = {(loc, item, slot): data for loc, item, slot, data in rows}
         if not inventory or any(not isinstance(v, bytes) or not v for v in inventory.values()):
             raise SystemExit(f"Missing Quantum inventory data: {path}")
-        return inventory
+        # The reserve is separate from both display lore and the physical output stack.
+        rows = db.execute("""
+            SELECT loc, data_key, data_val
+            FROM block_record JOIN block_data USING (loc)
+            WHERE sf_id GLOB 'NTW_QUANTUM_STORAGE_*'
+              AND data_key IN ('stored_amount', 'void_excess')
+        """)
+        settings = {(loc, key): value for loc, key, value in rows}
+        for loc in {key[0] for key in inventory}:
+            try:
+                amount = base64.b64decode(settings[loc, "stored_amount"], validate=True)
+                void = base64.b64decode(settings[loc, "void_excess"], validate=True)
+            except (KeyError, ValueError, binascii.Error) as exc:
+                raise SystemExit(f"Missing or malformed Quantum data at {loc}: {path}") from exc
+            if not amount.isdigit() or void not in (b"true", b"false"):
+                raise SystemExit(f"Invalid Quantum data at {loc}: {path}")
+        return inventory, settings
 
 
 def main():
@@ -34,10 +52,12 @@ def main():
     args = parser.parse_args()
     if args.before.samefile(args.after):
         parser.error("Use independent snapshots")
-    before = snapshot(args.before)
-    after = snapshot(args.after)
+    before, original = snapshot(args.before)
+    after, current = snapshot(args.after)
     if before.keys() != after.keys():
         raise SystemExit("Quantum location, type or slot set changed")
+    if original != current:
+        raise SystemExit("Quantum reserve or void setting changed")
     changed = {key for key in before if before[key] != after[key]}
     expected = set()
     if args.doctor:

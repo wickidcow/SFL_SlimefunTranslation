@@ -2,12 +2,22 @@
 set -euo pipefail
 if [[ $# -ne 3 ]]; then
     echo "Usage: bash check.sh <StackProbe/bedrock> <dependency directory> <wire frames>" >&2
+    echo "   or: bash check.sh --requests <dependency directory> <disposable server directory>" >&2
     exit 2
 fi
-fixtures=$(realpath "$1")
 deps=$(realpath "$2")
 frames=$(realpath "$3")
-test -f "$fixtures/protocol"
+if [[ $1 == --requests ]]; then
+    exchange="$frames/plugins/TranslationWireTest/requests"
+    test -d "$frames/plugins"
+    if [[ -e "$exchange" ]]; then
+        echo "Move the previous request capture before starting a new test" >&2
+        exit 1
+    fi
+else
+    fixtures=$(realpath "$1")
+    test -f "$fixtures/protocol"
+fi
 (
     cd "$deps"
     sha256sum -c <<'HASHES'
@@ -27,6 +37,12 @@ unzip -jq "$deps/SlimefunLegacyRP_Geyser.zip" 'Geyser-Spigot/custom_mappings/*.j
 mockito="$deps/mockito-core-5.18.0.jar"
 cp="$deps/Geyser-Standalone.jar:$mockito:$deps/objenesis-3.3.jar:$deps/byte-buddy-1.17.5.jar:$deps/byte-buddy-agent-1.17.5.jar"
 javac -proc:none -encoding UTF-8 -cp "$cp" -d "$work/classes" "$(dirname "$0")/BedrockProbe.java"
+if [[ $1 == --requests ]]; then
+    javac -proc:none -encoding UTF-8 -cp "$work/classes:$cp" -d "$work/classes" "$(dirname "$0")/RequestProbe.java"
+    cd "$work/mapped"
+    java "-javaagent:$mockito" -Djava.awt.headless=true -Xmx1G -cp "$work/classes:$cp" RequestProbe "$exchange"
+    exit 0
+fi
 run() (
     cd "$work/$1"
     java "-javaagent:$mockito" -Djava.awt.headless=true -Dsft.mapped="$2" -Xmx1G \

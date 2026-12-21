@@ -100,3 +100,36 @@ python3 legacy/wire/check-runs.py cargo 26.4.1 initial.log removed.log restored.
 ```
 
 The four-lane manager crossed a chunk boundary and delivered 3,216 items from 96 stacks. The fixture checked full destinations, 16 cancelled inserts, a 64-item smart-fill cap per lane and the subsequent bulk transfer. It recorded 201 attempts and 44 cycles after release. The readbacks with Translation removed and restored observed 6 and 14 live manager cycles respectively, with empty sources and the same totals. All four language changes preserved 768 visible items in the first barrel on both enabled boots. The probe compared normalized item bytes and counts per lane. The 408 measured transfer ticks had p95 3.49 ms, p99 15.23 ms and one tick over 50 ms at 78.73 ms. This was a functional transfer test without a matched performance control.
+
+## Corrected Supreme English preview, December 21, 2026
+
+These checks used Translation SHA-256 `95d73c7065c18b0e2234a55623150250ee5cd73b5d3d0b27baebc92a1164b866` and the [master build and bundle](../test/BUNDLE.md#supreme-english-corrections-december-21-2026) from run 50735397501. This core still reports 4.1.85. The same Translation jar built against the published 4.1.85 core and Paper 26.3 build 273, and against the master core on Paper 26.4 build 71 and 26.4.1 build 81. The only runtime source change since the previous preview is the exact-text English catalog correction.
+
+### Paired inventory refresh
+
+The full-bundle setup above ran installed first, then removed, on the same Paper 26.4.1 world. Supply the removed log first to the verifier. All 45 addons matched the manifest, enabled and disabled once on both boots. Translation loaded 10,923 entries without skips, three catalogs and 99 English rules including the wire fixtures.
+
+| Translation | Ticks | Seconds | p95 ms | p99 ms | Max ms | Over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Installed | 3,634 | 181.654 | 11.70 | 37.32 | 214.36 | 26 |
+| Removed | 3,636 | 181.748 | 12.17 | 39.17 | 165.90 | 28 |
+
+Each boot verified 28,800 snapshots, 1,555,200 displayed stacks, 160 individual slot clicks and ten contested pickups. Each race had exactly one winner. All 1,485 items returned to their slots with normalized bytes intact and personal inventory bytes matched. Average throughput was about 20 TPS on both boots. The installed run had the longer worst tick. Startup overlapped other fixture preparation on the first boot, but the two measured intervals ran separately with no other test server running. Both logs recorded repeated unavailable Minecraft profile requests for the offline clients. This is one three-minute pair with synthetic traffic. It cannot establish a production latency bound or attribute a stall to a particular plugin.
+
+### Connected inventory and storage
+
+Each native sequence used the same player data across installation, removal and restoration. Both restarts verified merging saved diamonds with freshly crafted ones. The checks covered rejected recipes, shift transfers, left and right drags, creative echoes and switching modes while holding items. They compared normalized serialized bytes and counts on the server.
+
+| Paper | Checks passed | Worst tick installed | Removed | Restored |
+| --- | ---: | ---: | ---: | ---: |
+| 26.3 build 273 | 57 | 24.61 ms | 61.25 ms | 48.61 ms |
+| 26.4 build 71 | 57 | 33.09 ms | 8.30 ms | 8.78 ms |
+| 26.4.1 build 81 | 57 | 17.62 ms | 11.94 ms | 5.39 ms |
+
+The 26.3 server also passed 75 [Geyser requests](../bedrock/README.md) after the measured interaction windows. A separate 26.3 StackProbe passed the outbound codec, 627 template comparisons and 110,000 display stack checks. With the restored capture, all five protocols passed both mapping sets. The replay suite rejected the stale control. These are protocol and packet tests. They do not cover graphical clients or live Bedrock transport.
+
+The combined storage and payment test above used a fresh column at x=8 on 26.4.1 with the bundle's Networks 1.0.72 (`00ff1774483b243a9c0973c8dbcd0d9d62320621240b2c2ce898782322e09cf4`), QuickShop-Hikari 6.3.0.5 and Vault 1.7.3-b131. All three boots passed backpack, Cargo barrel, Quantum withdrawal and return, listing and shop checks. QuickShop selected BuiltIn-Vault on every boot. The isolated ledger rejected an unfunded order, transferred three credits and three items, then restored the initial eight items and balances of ten and zero on sale back. The tests used a zero tax rate and fresh test balances on each boot. They do not cover a persistent economy or provider failures. Each interaction interval had two ticks over 50 ms. Worst ticks were 179.24, 187.50 and 145.22 ms respectively, including setup.
+
+The [closed database comparisons](STORAGE.md#matching-fresh-and-restarted-quantum-controls-december-21-2026) include a separate control that never ran Translation. All paired snapshots matched. A two-byte change to the Quantum display count after the first restart occurred with and without Translation. The reserve and physical output remained 16 and 64 in every snapshot.
+
+On a separate fresh Paper 26.4.1 world, the automatic Cargo procedure at Y=147 delivered 3,216 items across a chunk boundary. The manager recorded 201 attempts, 16 rejected inserts and 44 release cycles. Counts and normalized bytes passed on all four lanes and both restart checks, with six cycles observed on removal and 14 on restoration. The first barrel retained all 768 items through four locale changes on each enabled boot. The 405 measured ticks had p95 3.61 ms, p99 6.07 ms and a maximum of 37.70 ms.

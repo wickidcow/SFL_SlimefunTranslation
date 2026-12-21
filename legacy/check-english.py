@@ -12,6 +12,7 @@ source = json.loads((args.directory / "reference.json").read_text(encoding="utf-
 effective = json.loads((args.directory / "english.generated.json").read_text(encoding="utf-8"))
 file = args.directory / "en.json"
 english = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+supreme_residue = re.compile(r"\b(Suprem[ao]|Ametista|[Bb]arries|Lapiz|IronGolen)\b|^Card de Sulfate$")
 issues = 0
 if source.keys() != effective.keys() or not source or len(source) != args.registered:
     print(f"Expected {args.registered} entries, found {len(source)}")
@@ -36,6 +37,9 @@ for key, original in source.items():
         print("Oversized override", key)
         issues += 1
     for i, line in enumerate(fields):
+        if key.startswith("SUPREME_") and supreme_residue.search(line):
+            print(key, "name" if not i else f"lore[{i-1}]", "untranslated Supreme text", line)
+            issues += 1
         if re.search(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\U00020000-\U000323af]", line):
             print(key, "name" if not i else f"lore[{i-1}]", line)
             issues += 1

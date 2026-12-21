@@ -38,6 +38,7 @@ final class CatalogProbe extends BukkitRunnable {
                 var plugin = Bukkit.getPluginManager().getPlugin("SlimefunLegacyTranslation");
                 var sessions = field(plugin, "sessions");
                 var catalogs = field(plugin, "catalog");
+                checkEnglishDefaults(catalogs.getClass());
                 english = (Map<?, ?>) ((Map<?, ?>) field(catalogs, "catalogs")).get("en");
                 original = (Map<?, ?>) field(catalogs, "source");
                 var rules = (Map<?, ?>) ((Map<?, ?>) field(sessions, "rules")).get("en");
@@ -67,6 +68,26 @@ final class CatalogProbe extends BukkitRunnable {
             cancel();
             throw new IllegalStateException("Catalog probe failed", error);
         }
+    }
+
+    // Exercise the built-in defaults even when the packet audit uses a full override file.
+    private static void checkEnglishDefaults(Class<?> catalog) throws Exception {
+        var text = catalog.getClassLoader().loadClass(catalog.getName() + "$Text");
+        var constructor = text.getDeclaredConstructor(String.class, List.class);
+        constructor.setAccessible(true);
+        var defaults = catalog.getDeclaredMethod("defaults", String.class, text);
+        defaults.setAccessible(true);
+        String id = "SUPREME_CARD_AMETHYST";
+        String line = "Change to Production Ametista";
+        var source = constructor.newInstance("Card Machine Ametista", List.of("Charge: 49 J", line, "Owner: Alice"));
+        var translated = constructor.newInstance("Amethyst Machine Card",
+                List.of("Charge: 49 J", "Switch production to Amethyst", "Owner: Alice"));
+        var customized = constructor.newInstance("Staff Ametista", List.of("Owner: Alice", "Modified " + line));
+        if (!translated.equals(defaults.invoke(null, id, source))
+                || !customized.equals(defaults.invoke(null, id, customized))
+                || !source.equals(defaults.invoke(null, "OTHER_CARD_AMETHYST", source))
+                || !translated.equals(defaults.invoke(null, id, translated)))
+            throw new IllegalStateException("English defaults changed unrelated or customized text");
     }
 
     private void check(SlimefunItem item) throws Exception {

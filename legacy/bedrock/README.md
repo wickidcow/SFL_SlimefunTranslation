@@ -41,3 +41,27 @@ These are short cold-start interaction windows, with three active processors and
 | G1 with logging | Restored | 86 | 7.08 | 8.40 | 0 |
 
 During the logged Serial GC restoration, a full collection at the JVM metadata threshold paused execution for 599.28 ms. With Translation removed, a 553.43 ms full collection occurred after the measurement window. There was no pause log for the original 628.29 ms tick, so its cause remains unconfirmed. Both additional pairs passed the resume checks, and their restored frames matched the first restored capture byte for byte. The G1 pair had no ticks over 50 ms in these windows. Repeat sustained load testing on the exact final binaries before release.
+
+## Connected stack requests, December 21, 2026
+
+The request test exercises the Geyser item stack request translator against an actual loopback Paper connection. A separate JVM uses the same pinned dependencies and Legacy item mappings as the replay. It supplies a simulated survival session and generates Bedrock requests using the client codecs. It does not run a Bedrock network listener or authenticate an account.
+
+1. Follow the [single-player setup](../wire/README.md) for Paper 26.3 protocol 777. Use a new disposable server. Install legacy/wire/en.json and put fr.json and fr_ca.json from that directory into plugins/SlimefunLegacyTranslation/locales. Whitelist only SftWireTest. Leave the other probe plugins out.
+2. Before each boot, start the following in another terminal. Use the directory containing the Paper server and its plugins folder. The helper checks the pinned dependencies and waits up to two minutes for the first inventory.
+3. Start Paper with `-Dsft.disposable=true -Dsft.geyserRequests=true`. Follow the installed, removed, restored sequence, adding `-Dsft.resume=true` for both restarts. Require 25 REQUEST PASS lines from the helper and GEYSER COMPLETE and WIRE COMPLETE from the server. Stop cleanly and save each log. Move plugins/TranslationWireTest/requests aside after each run. Keep the same player data. The capture is for local testing only.
+4. Check the stopped-server logs with the second command. The ordinary replay remains a separate check.
+
+```bash
+bash legacy/bedrock/check.sh --requests /path/to/deps /path/to/disposable-server
+python3 legacy/wire/check-runs.py native 26.3 installed.log removed.log restored.log --requests
+```
+
+The wire client passes a complete inventory body and the latest observed state ID to the helper. A subsequent slot correction can advance that ID. The helper loads the fixture stacks and cursor into a Geyser player inventory, checks the mapped diamond and matching components, and translates each request. It checks the encoded response, including request ID, cursor and slot counts and network IDs. The connected test client accepts only the planned Java pickup for the current state, slot and button. Paper then processes that click. The server probe checks authoritative counts and normalized item bytes. The client separately requests a readback. These file exchanges happen on test workers outside the tick timing interval.
+
+Each protocol picks up one diamond, merges it into six, picks up seven, splits off one and returns six. A separate diamond stays in slot 13. With Translation installed, changing to Canadian French with one on the cursor and returning to English with seven requires the plugin to refresh both the cursor and the occupied slots before the next request. The disabled control checks original text.
+
+On Paper 26.3 build 273 and the published Legacy 4.1.85 core above, all 75 requests passed across three boots and five protocols, alongside the 57 ordinary native checks. All 20 enabled locale transitions with an occupied cursor passed. The log verifier rejected missing, duplicated, reordered and wrong-protocol requests, an incomplete total and the wrong activation state. The first development attempt used the state ID from the full inventory alone and stopped before sending its first click. The final test uses the latest observed ID and retains strict equality checks.
+
+This covers scripted requests with full readbacks. Actual Bedrock transport, a physical client's predictions between refreshes, open storage menus and graphical rendering still need verification.
+
+The [corrected English preview](../test/BUNDLE.md#supreme-english-corrections-december-21-2026) also passed all 57 native checks and 75 requests on a fresh Paper 26.3 build 273 world with the master 4.1.85 core. All six negative log checks failed as expected. A previous restoration attempt timed out while overlapping other server startups. That entire sequence was excluded. The clean repetition used only the Paper server and its helper JVM. The native checks had worst ticks of 24.61, 61.25 and 48.61 ms in boot order. The request phase followed those measurements.

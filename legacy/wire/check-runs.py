@@ -9,6 +9,7 @@ parser.add_argument("version", choices=["26.3", "26.4", "26.4.1"])
 parser.add_argument("logs", nargs="+", type=Path)
 parser.add_argument("--via", choices=["26.4", "26.4.1"], help="Client codec fixture version")
 parser.add_argument("--clients", nargs=3, type=Path, help="Matching installed, removed and restored client logs")
+parser.add_argument("--requests", action="store_true", help="Require connected Geyser stack requests")
 args = parser.parse_args()
 
 
@@ -24,6 +25,8 @@ def once(regex, source=None):
 
 
 require(bool(args.via) == bool(args.clients), "Use --via and --clients together")
+if args.requests:
+    require(args.suite == "native" and args.version == "26.3" and not args.via, "Expected native 26.3 requests")
 if args.via:
     require(args.suite == "native" and args.version == "26.3", "Expected the 26.3 inventory server")
 logs = args.logs + (args.clients or [])
@@ -83,6 +86,13 @@ for index, (log, enabled) in enumerate(zip(args.logs, modes)):
             tests.extend([f"creative echo {i}", f"survival {i}"])
         if index:
             tests.extend(["persisted inventory", "persisted merge", "old plus newly crafted"])
+        if args.requests:
+            expected = [f"{protocol}-{index * 5 + action}"
+                        for index, protocol in enumerate((2168, 2169, 2193, 2225, 2259))
+                        for action in range(5)]
+            require(re.findall(r"WIRE PASS Geyser (.+)$", data, re.M) == expected,
+                    f"{log}: missing, repeated or out-of-order Geyser request")
+            once("GEYSER COMPLETE requests=25 translation=" + state + "$")
         for test in tests:
             once("WIRE PASS " + test + "$")
     elif args.suite in ("payments", "storage"):

@@ -29,7 +29,7 @@ The generated `plugins/SlimefunLegacyTranslation/reference.json` contains plain 
 }
 ```
 
-Omitted fields inherit built-in English corrections, then registered text. The plugin writes the effective English catalog to english.generated.json for auditing. Edit only en.json or the locale files. Built-in corrections cover chemical grenades, builder names, energy capacity and an empty Supreme Epic Shovel name. Five blank MagicExpansion UI placeholders stay blank. Lore is an array of strings. Lookups print up to 40 lore lines in chat. These are template lookups, never live charge, ownership or stored contents.
+Omitted fields inherit built-in English corrections, then registered text. The plugin writes the effective English catalog to english.generated.json for auditing. Edit only en.json or the locale files. Built-in corrections cover chemical grenades, builder names, energy capacity, an empty Supreme Epic Shovel name and specific Supreme core, machine card and collector text. Supreme corrections match the exact item ID and source text. Five blank MagicExpansion UI placeholders stay blank. Lore is an array of strings. Lookups print up to 40 lore lines in chat. These are template lookups, never live charge, ownership or stored contents.
 
 ## Player languages
 
@@ -55,7 +55,7 @@ The probe compares serialized registered templates within each boot and merges t
 
 The [separate loopback fixture](legacy/wire/README.md) exercises crafting, dragging, creative transitions and saved stacks across restarts. Keep the test plugin off live servers. Inventory rendering remains opt-in pending AlbionMC compatibility and load tests.
 
-The [Geyser replay](legacy/bedrock/README.md) checks Bedrock item conversion, mapped identifiers and stacking across creative transitions. It uses inventory packets from the connected Java fixture. Live Bedrock interaction and rendering still need verification.
+The [Geyser tests](legacy/bedrock/README.md) check Bedrock item conversion and stacking across creative transitions. The connected request test also sends translated pickup, merge and split actions to Paper during language changes. A real Bedrock client still needs to verify interaction and rendering.
 
 ## Checking English coverage
 
@@ -65,4 +65,4 @@ Use a fresh test instance. Confirm all intended addons loaded, wait for the cata
 python3 legacy/check-english.py /path/to/plugins/SlimefunLegacyTranslation 914
 ```
 
-This flags count differences, stale override IDs and likely remaining Chinese, Japanese or Korean text. Review flagged fields manually. A clean scan cannot establish translation quality or detect every language. Inspect the actual inventory view separately.
+This flags count differences, stale override IDs, known Supreme translation gaps and likely remaining Chinese, Japanese or Korean text. Review flagged fields manually. A clean scan cannot establish translation quality or detect every language. Inspect the actual inventory view separately.

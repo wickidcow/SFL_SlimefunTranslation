@@ -67,6 +67,7 @@ final class Wire {
             socket.setTcpNoDelay(true);
             in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
             out = socket.getOutputStream();
+            registries = registry;
             login(port, registry);
             if (group == null) exercise();
             else group.exercise(this, index);
@@ -92,6 +93,8 @@ final class Wire {
     // Only the disposable single-client mode test records inventory frames.
     private Map<String, byte[]> modeFrames;
     private byte[] lastFull;
+    private boolean captureRequests;
+    private net.minecraft.core.RegistryAccess registries;
 
     private void recordMode(String mode) {
         if (modeFrames == null) return;
@@ -110,7 +113,7 @@ final class Wire {
         var buf = Unpooled.wrappedBuffer(in.readNBytes(n));
         try {
             var packet = rx.codec().decode(buf);
-            if (modeFrames != null && packet instanceof ClientboundContainerSetContentPacket full
+            if ((captureRequests || modeFrames != null) && packet instanceof ClientboundContainerSetContentPacket full
                     && full.containerId() == 0) {
                 buf.readerIndex(0);
                 VarInt.read(buf); // Strip only the packet ID, keep the received body verbatim.
@@ -374,6 +377,80 @@ final class Wire {
         }
     }
 
+    private void requestDisplay(boolean french) {
+        for (var stack : List.of(slots[10], slots[12], slots[13], cursor)) {
+            if (stack.isEmpty()) continue;
+            if (french && active) {
+                var lines = stack.get(LORE).lines();
+                require(stack.get(CUSTOM_NAME).getString().equals("Diamant synthétique")
+                        && lines.size() == 1 && lines.getFirst().getString().equals("Aperçu seulement"),
+                        "stale Canadian French view");
+            } else visible(stack, active);
+        }
+    }
+
+    // The other JVM accepts only a synthetic fixture and returns one Java pickup per request.
+    private void requests() throws Exception {
+        require(bridge == null && name.equals("SftWireTest") && SharedConstants.getProtocolVersion() == 777,
+                "requires native 26.3 single-player fixture");
+        var root = Files.createDirectories(plugin.getDataFolder().toPath());
+        var dir = Files.createDirectory(root.resolve("requests"));
+        captureRequests = true;
+        int step = 0;
+        for (int version : new int[]{2168, 2169, 2193, 2225, 2259}) {
+            // Slot, button, remaining in 10, remaining in 12, carried.
+            boolean french = false;
+            for (int[] move : new int[][]{{12, 0, 6, 0, 1}, {10, 0, 7, 0, 0}, {10, 0, 0, 0, 7},
+                    {12, 1, 0, 1, 6}, {10, 0, 6, 1, 0}}) {
+                lastFull = null;
+                if (step % 5 == 1 || step % 5 == 3) {
+                    french = !french;
+                    var info = ClientInformation.createDefault();
+                    send(new ServerboundClientInformationPacket(new ClientInformation(french ? "fr_ca" : "en_us",
+                            info.viewDistance(), info.chatVisibility(), info.chatColors(), info.modelCustomisation(),
+                            info.mainHand(), info.textFilteringEnabled(), info.allowsListing(), info.particleStatus())));
+                    for (int i = 0; i < 6; i++) sync();
+                    // When enabled require the plugin's own full refresh while carrying a stack.
+                    require(cursor.getCount() == (french ? 1 : 7), "cursor lost on locale change");
+                    if (!active) sync(true);
+                } else sync(true);
+                requestDisplay(french);
+                require(window == 0 && lastFull != null, "missing player contents");
+                String id = version + "-" + step++;
+                var input = dir.resolve(id + ".inventory");
+                var result = dir.resolve(id + ".click");
+                // A slot correction (e.g. crafting result) may advance the state after the full packet.
+                var pending = dir.resolve("pending");
+                try (var output = new DataOutputStream(Files.newOutputStream(pending))) {
+                    output.writeInt(state);
+                    output.write(lastFull);
+                }
+                Files.move(pending, input,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                for (int wait = 0; !Files.exists(result) && wait < 1000; wait++) Thread.sleep(10);
+                require(Files.size(result) <= 65536, "oversize click");
+                var buf = new RegistryFriendlyByteBuf(Unpooled.wrappedBuffer(Files.readAllBytes(result)), registries);
+                try {
+                    var packet = ServerboundContainerClickPacket.STREAM_CODEC.decode(buf);
+                    require(!buf.isReadable() && packet.containerId() == 0 && packet.stateId() == state
+                            && packet.containerInput() == ContainerInput.PICKUP && packet.slotNum() == move[0]
+                            && packet.buttonNum() == move[1], "unexpected translated click " + id);
+                    send(packet);
+                } finally {
+                    buf.release();
+                }
+                sync();
+                sync();
+                verify("Geyser " + id, 0, move[4], 10, move[2], 12, move[3], 13, 1);
+                sync(true);
+                require(window == 0 && slots[10].getCount() == move[2] && slots[12].getCount() == move[3]
+                        && cursor.getCount() == move[4] && slots[13].getCount() == 1, "readback " + id);
+                requestDisplay(french);
+            }
+        }
+        getLogger().info("GEYSER COMPLETE requests=" + step + " translation=" + active);
+    }
+
     private void exercise() throws Exception {
         ready();
         if (Boolean.getBoolean("sft.cargo")) {
@@ -509,6 +586,7 @@ final class Wire {
                 Files.write(dir.resolve(frame.getKey() + ".bin"), frame.getValue());
             getLogger().info("Captured eight inventory refreshes for Bedrock replay");
         }
+        if (Boolean.getBoolean("sft.geyserRequests")) requests();
         if (bridge != null) bridge.finish();
         if (clientOnly()) getLogger().info("BRIDGE CLIENT PASS run=" + bridge.runId() + " protocol=" + SharedConstants.getProtocolVersion()
                 + " translation=" + active + " resume=" + Boolean.getBoolean("sft.resume"));

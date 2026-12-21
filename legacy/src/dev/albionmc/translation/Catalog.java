@@ -90,8 +90,43 @@ final class Catalog extends BukkitRunnable {
         }
     }
 
+    // Match the addon's original text exactly. Preserve newer translations and server customizations.
+    private record Correction(String from, String to) {
+        String apply(String value) {
+            return from.equals(value) ? to : value;
+        }
+    }
+
+    private static final Map<String, Correction> SUPREME_NAMES = Map.ofEntries(
+            Map.entry("SUPREME_CORE_ACACIA_LOG", new Correction("Acácia Suprema", "Supreme Acacia Log")),
+            Map.entry("SUPREME_CORE_BIRCH_LOG", new Correction("Bétula Supremo", "Supreme Birch Log")),
+            Map.entry("SUPREME_CORE_CRIMSON_STEM", new Correction("Crimson Supremo", "Supreme Crimson Stem")),
+            Map.entry("SUPREME_CORE_DARK_OAK_LOG", new Correction("Dark Supremo", "Supreme Dark Oak Log")),
+            Map.entry("SUPREME_CORE_JUNGLE_LOG", new Correction("Jungle Suprema", "Supreme Jungle Log")),
+            Map.entry("SUPREME_CORE_OAK_LOG", new Correction("Carvalho Supremo", "Supreme Oak Log")),
+            Map.entry("SUPREME_CORE_SPRUCE_LOG", new Correction("Pinheiro Supremo", "Supreme Spruce Log")),
+            Map.entry("SUPREME_CORE_WARPED_STEM", new Correction("Warped Supremo", "Supreme Warped Stem")),
+            Map.entry("SUPREME_CORE_WITHER_ROSE", new Correction("Rosa Suprema", "Supreme Wither Rose")),
+            Map.entry("SUPREME_CORE_SWEET_BERRIES", new Correction("Supreme Barries", "Supreme Sweet Berries")),
+            Map.entry("SUPREME_CARD_AMETHYST", new Correction("Card Machine Ametista", "Amethyst Machine Card")),
+            Map.entry("SUPREME_CARD_LAPIS", new Correction("Card Machine Lapiz", "Lapis Lazuli Machine Card")),
+            Map.entry("SUPREME_CARD_SULFATE", new Correction("Card de Sulfate", "Sulfate Machine Card")));
+
+    private static final Correction COLLECTOR = new Correction("Used to capture MobTech (Bees and IronGolen)",
+            "Used to capture MobTech (Bees and Iron Golems)");
+    private static final Map<String, Correction> SUPREME_LORE = Map.of(
+            "SUPREME_CORE_SWEET_BERRIES", new Correction("A super barries", "A cluster of supreme sweet berries"),
+            "SUPREME_CARD_AMETHYST", new Correction("Change to Production Ametista", "Switch production to Amethyst"),
+            "SUPREME_CARD_LAPIS", new Correction("Change to Production Lapiz", "Switch production to Lapis Lazuli"),
+            "SUPREME_CARD_SULFATE", new Correction("Change to Production Sulfate", "Switch production to Sulfate"),
+            "SUPREME_MOB_COLLECTOR_TOOL_I", COLLECTOR,
+            "SUPREME_MOB_COLLECTOR_TOOL_II", COLLECTOR,
+            "SUPREME_MOB_COLLECTOR_TOOL_III", COLLECTOR);
+
     private static Text defaults(String id, Text original) {
-        String name = original.name;
+        var title = SUPREME_NAMES.get(id);
+        var description = SUPREME_LORE.get(id);
+        String name = title == null ? original.name : title.apply(original.name);
         if (id.startsWith("JEG_MULTI_BLOCK_BUILDER_ITEM_") && name.endsWith("建造器"))
             name = name.substring(0, name.length() - 3) + " Builder";
         boolean grenade = id.endsWith("_GRENADE") && name.equals("化学手榴弹");
@@ -100,7 +135,7 @@ final class Catalog extends BukkitRunnable {
         List<String> changed = null;
         for (int i = 0; i < original.lore.size(); i++) {
             String line = original.lore.get(i);
-            String replacement = line;
+            String replacement = description == null ? line : description.apply(line);
             if (line.startsWith("⇨ ⚡ ") && line.endsWith(" J 可存储"))
                 replacement = line.substring(0, line.length() - 3) + "Capacity";
             if (grenade && line.startsWith("包含特殊物质: "))

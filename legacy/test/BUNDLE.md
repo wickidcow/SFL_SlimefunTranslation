@@ -54,3 +54,17 @@ Used the PR 799 core and addon archive identified above, plus preview SHA-256 `6
 | Default English | 10,923 | 10,923 | 80 | 1,738 | 10 | 0 |
 
 Both runs had zero skips. The English scan had zero findings and retained the five blank UI placeholders in default mode. The reference now uses native English names for 1,748 templates formerly identified by internal IDs. The default English file from this fixture had SHA-256 `6f8829fb42c981352f8dc430c850ba8738a3422a9828d38f7c8167b322d7f152`. This digest is specific to the fixture. Regenerate the reference for other builds and addon configurations.
+
+## Supreme English corrections, December 21, 2026
+
+Tested the [master full-stack build](https://github.com/wickidcow/Slimefun-Legacy/actions/runs/50735397501) at `064fd52b135e540c2e6d5889d7825ecd0dab990d` on Paper 26.4.1 build 81, Temurin 25 and WorldEdit 7.4.7 snapshot build 7748. This core reports **4.1.85**. Use the digests to distinguish the artifacts from other builds with the same version or revision.
+
+| Input | SHA-256 |
+| --- | --- |
+| Legacy full-stack core | `2652256865f2f71b0ecdb3aabefd01745f6e04a7eaa85a8ac463fc7588074282` |
+| Inner r163 archive | `00e5c0a6f8508f0ed51996c52135197124caa2f400840944486587a58f3ba984` |
+| Translation development preview | `95d73c7065c18b0e2234a55623150250ee5cd73b5d3d0b27baebc92a1164b866` |
+
+The earlier check for Asian scripts missed Portuguese names and misspellings in Supreme. The expanded check flagged 19 fields on the previous preview. The corrected catalog changed exactly 13 names and seven lore lines on 16 IDs, including the sulfate card's related lore. The parsed reference remained identical across all 10,923 IDs. All 45 addon hashes matched. The default run verified 96 projected templates, up from 80. The packet audit verified renamed stacks passed through and preserved counts, original template bytes and all non-display components. Five blank MagicExpansion menu placeholders remained blank. No residual matches were found by the English checker. This check cannot certify every line's language or meaning.
+
+In a second server copy, the synthetic override file specified a distinct name and lore for each ID. The generated English catalog matched all 10,923 overrides. The outbound packet test rendered all 10,913 tagged templates, including 1,738 without custom names, with zero failures. The ten untagged vanilla recipes retained ordinary item presentation. Their catalog text is available by ID, but no reliable ID reaches the packet handler. All 10,923 registered templates retained their bytes. This run also tested the built-in correction against a different ID, customized text, previously corrected text and dynamic charge and owner lines. The earlier interrupted synthetic attempt was discarded.
