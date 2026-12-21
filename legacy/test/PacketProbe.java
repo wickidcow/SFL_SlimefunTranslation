@@ -31,6 +31,41 @@ final class PacketProbe {
         require(item.get(LORE).lines().getFirst().getString().equals("Lookup only"), "lore");
     }
 
+    private static void checkUnnamed(ItemStack input, String key, Class<?> type) throws Exception {
+        var template = input.copy();
+        template.remove(CUSTOM_NAME);
+        var id = "REINFORCED_ALLOY_INGOT";
+        var constructor = type.getDeclaredConstructor(String.class, Map.class, boolean.class);
+        constructor.setAccessible(true);
+        var build = type.getClassLoader().loadClass(type.getName() + "$Rule").getDeclaredMethod(
+                "build", ItemStack.class, String.class, String.class, String.class, String.class, List.class);
+        build.setAccessible(true);
+        var name = template.getHoverName().getString();
+        var rule = build.invoke(null, template, key, id, name, name, List.of("Test lore"));
+        require(rule != null, "missing rule for tagged template without custom name");
+        require(build.invoke(null, template, key, "OTHER_ID", name, name, List.of("Test lore")) == null,
+                "mismatched template identity");
+        var channel = new EmbeddedChannel((ChannelHandler) constructor.newInstance(key, Map.of(id, rule), true));
+        var before = template.copy();
+        channel.writeOutbound(new ClientboundSetCursorItemPacket(template));
+        var out = ((ClientboundSetCursorItemPacket) channel.readOutbound()).contents();
+        require(out.get(CUSTOM_NAME) == null && Objects.equals(out.get(ITEM_NAME), template.get(ITEM_NAME))
+                && out.get(LORE).lines().getFirst().getString().equals("Test lore"), "native name lost");
+        require(ItemStack.matches(before, template), "lore-only override mutated source");
+        for (var component : List.of(CUSTOM_NAME, ITEM_NAME)) {
+            var edited = template.copy();
+            edited.set(component, Component.literal("External name"));
+            var packet = new ClientboundSetCursorItemPacket(edited);
+            channel.writeOutbound(packet);
+            require(channel.readOutbound() == packet, "external name replaced");
+        }
+        var vanilla = template.copy();
+        vanilla.remove(CUSTOM_DATA);
+        var plain = new ClientboundSetCursorItemPacket(vanilla);
+        channel.writeOutbound(plain);
+        require(channel.readOutbound() == plain && !channel.finishAndReleaseAll(), "untagged item changed");
+    }
+
     static boolean ready() throws Exception {
         var plugin = Bukkit.getPluginManager().getPlugin("SlimefunLegacyTranslation");
         var sessions = field(plugin, "sessions");
@@ -50,6 +85,7 @@ final class PacketProbe {
                 field(sessions, "key"), english, true));
         var input = CraftItemStack.asNMSCopy(SlimefunItem.getById("REINFORCED_ALLOY_INGOT").getItem());
         input.setCount(17);
+        checkUnnamed(input, (String) field(sessions, "key"), type);
         var snapshot = CraftItemStack.asBukkitCopy(input).serializeAsBytes();
         var other = CraftItemStack.asNMSCopy(SlimefunItem.getById("STEEL_INGOT").getItem());
         var packet = new ClientboundContainerSetContentPacket(4, 73, List.of(input, other, ItemStack.EMPTY), input);

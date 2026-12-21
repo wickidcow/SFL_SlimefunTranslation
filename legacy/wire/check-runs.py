@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("suite", choices=["native", "payments", "load"])
+parser.add_argument("suite", choices=["native", "payments", "storage", "load"])
 parser.add_argument("version", choices=["26.3", "26.4", "26.4.1"])
 parser.add_argument("logs", nargs="+", type=Path)
 args = parser.parse_args()
@@ -51,7 +51,15 @@ for index, (log, enabled) in enumerate(zip(args.logs, modes)):
             tests.extend(["persisted inventory", "persisted merge", "old plus newly crafted"])
         for test in tests:
             once("WIRE PASS " + test + "$")
-    elif args.suite == "payments":
+    elif args.suite in ("payments", "storage"):
+        if args.suite == "storage":
+            for kind in ("backpack", "cargo", "quantum"):
+                once("STORAGE VERIFIED " + kind + " restart=" + str(index > 0).lower() + "$")
+            for label in ("backpack", "cargo barrel", "quantum withdrawal"):
+                once("STORAGE PASS " + label + "$")
+            once(r"QUANTUM similar=true merged=2 buffered=\d+$")
+            cache, output = once(r"QUANTUM before return cache=(\d+) output=(\d+)$")
+            require(int(cache) + int(output) == 77, f"{log}: wrong Quantum total before return")
         once("STORAGE COMPLETE translation=" + state)
         once("VAULT purchase PASS buyer=7 seller=3 stock=5 received=3 decline=unfunded")
         once("VAULT sale PASS buyer=10 seller=0 stock=8")

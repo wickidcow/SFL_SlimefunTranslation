@@ -46,7 +46,7 @@ final class InventorySessions implements Listener {
                         var item = SlimefunItem.getById(id);
                         if (item != null) {
                             var rule = InventoryView.Rule.build(CraftItemStack.asNMSCopy(item.getItem()),
-                                    target.name(), target.lore());
+                                    key, id, source.get(id).name(), target.name(), target.lore());
                             if (rule != null) current.put(id, rule);
                         }
                     }

@@ -41,7 +41,7 @@ final class Storage {
             s.world.getChunkAt(s.x >> 4, 0).addPluginChunkTicket(wire.plugin);
         });
         int failures = 0;
-        for (String test : s.payments ? List.of("shop") : List.of("backpack", "cargo", "quantum", "shop")) {
+        for (String test : s.payments && !Boolean.getBoolean("sft.allStorage") ? List.of("shop") : List.of("backpack", "cargo", "quantum", "shop")) {
             try {
                 switch (test) {
                     case "backpack" -> s.backpack();

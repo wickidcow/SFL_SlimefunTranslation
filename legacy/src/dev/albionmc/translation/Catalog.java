@@ -42,10 +42,13 @@ final class Catalog extends BukkitRunnable {
         for (int n = 0; n < 16 && index < items.size(); n++) {
             var item = items.get(index++);
             try {
-                var meta = item.getItem().clone().getItemMeta();
+                var template = item.getItem().clone();
+                var meta = template.getItemMeta();
                 Component name = meta == null ? null : meta.displayName();
                 List<Component> lore = meta == null ? null : meta.lore();
-                source.put(item.getId(), new Text(name == null ? item.getId() : PLAIN.serialize(name),
+                // Vanilla-backed recipes and guide icons may lack a custom name.
+                String label = name == null ? template.getI18NDisplayName() : PLAIN.serialize(name);
+                source.put(item.getId(), new Text(label == null ? item.getId() : label,
                         lore == null ? List.of() : lore.stream().map(PLAIN::serialize).toList()));
             } catch (RuntimeException ex) {
                 skipped++;

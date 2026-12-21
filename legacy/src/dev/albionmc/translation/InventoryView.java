@@ -14,17 +14,22 @@ import static net.minecraft.core.component.DataComponents.*;
 
 /** One outbound handler per connection. Never consult Bukkit or inventories on Netty. */
 final class InventoryView extends ChannelOutboundHandlerAdapter {
-    record Rule(Item type, Component original, Component name, List<Component> before, ItemLore replacement) {
-        static Rule build(ItemStack base, String name, List<String> lore) {
+    record Rule(Item type, Component original, Component itemName, Component name, List<Component> before, ItemLore replacement) {
+        static Rule build(ItemStack base, String key, String id, String sourceName, String name, List<String> lore) {
+            if (!id.equals(itemId(base, key))) return null;
             Component original = base.get(CUSTOM_NAME);
-            if (original == null || name.isBlank() || name.length() > 256 || lore.size() > 64
+            if (name.isBlank() || name.length() > 256 || lore.size() > 64
                     || lore.stream().anyMatch(s -> s.length() > 256)) return null;
             var before = base.getOrDefault(LORE, ItemLore.EMPTY).lines();
             var after = new ArrayList<Component>();
             for (int i = 0; i < lore.size(); i++) {
                 after.add(i < before.size() ? replace(before.get(i), lore.get(i)) : Component.literal(lore.get(i)));
             }
-            return new Rule(base.getItem(), original, replace(original, name), List.copyOf(before),
+            // For a lore-only override, keep the native translatable item name.
+            Component translated = original;
+            if (!name.equals(sourceName))
+                translated = original == null ? Component.literal(name) : replace(original, name);
+            return new Rule(base.getItem(), original, base.get(ITEM_NAME), translated, List.copyOf(before),
                     before.equals(after) ? null : new ItemLore(List.copyOf(after)));
         }
 
@@ -33,7 +38,8 @@ final class InventoryView extends ChannelOutboundHandlerAdapter {
         }
 
         ItemStack apply(ItemStack input) {
-            if (input.getItem() != type || !original.equals(input.get(CUSTOM_NAME))) return input;
+            if (input.getItem() != type || !Objects.equals(original, input.get(CUSTOM_NAME))) return input;
+            if (original == null && !Objects.equals(itemName, input.get(ITEM_NAME))) return input;
             // Reuse only the compiled text. Stacks and per-item lore stay isolated.
             ItemLore updated = null;
             if (replacement != null) {
@@ -79,13 +85,18 @@ final class InventoryView extends ChannelOutboundHandlerAdapter {
         this.survival = survival;
     }
 
+    private static String itemId(ItemStack stack, String key) {
+        var data = stack.get(CUSTOM_DATA);
+        if (data == null) return "";
+        var values = data.getUnsafe().getCompound("PublicBukkitValues").orElse(null);
+        return values == null ? "" : values.getStringOr(key, "");
+    }
+
     private ItemStack render(ItemStack stack, Map<String, Rule> rules) {
         if (stack.isEmpty()) return stack;
-        var data = stack.get(CUSTOM_DATA);
-        if (data == null) return stack;
-        var values = data.getUnsafe().getCompound("PublicBukkitValues").orElse(null);
-        if (values == null) return stack;
-        var rule = rules.get(values.getStringOr(key, ""));
+        var id = itemId(stack, key);
+        if (id.isEmpty()) return stack;
+        var rule = rules.get(id);
         return rule == null ? stack : rule.apply(stack);
     }
 

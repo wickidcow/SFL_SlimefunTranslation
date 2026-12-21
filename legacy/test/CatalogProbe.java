@@ -22,7 +22,10 @@ final class CatalogProbe extends BukkitRunnable {
     private EmbeddedChannel channel;
     private Iterator<SlimefunItem> items;
     private Map<?, ?> english, original;
-    private int ticks, checked, rendered, failures;
+    private int ticks, checked, rendered, preserved, failures, taggedUnnamed, vanilla;
+    private static final Set<String> VANILLA_RECIPES = Set.of(
+            "CHAIN_HELMET", "CHAIN_CHESTPLATE", "CHAIN_LEGGINGS", "CHAIN_BOOTS", "ENCHANTED_GOLDEN_APPLE",
+            "ELYTRA", "TRIDENT", "TOTEM_OF_UNDYING", "SLIME_BALL", "GUNPOWDER");
     private final Set<String> seen = new HashSet<>();
 
     CatalogProbe(StackProbe probe) { this.probe = probe; }
@@ -53,7 +56,10 @@ final class CatalogProbe extends BukkitRunnable {
                 checked++;
             }
             if (items.hasNext()) return;
-            if (!seen.equals(english.keySet()) || rendered == 0 || channel.finishAndReleaseAll()) failures++;
+            if (channel.finishAndReleaseAll() || !seen.equals(english.keySet()) || rendered == 0
+                    || preserved != checked) failures++;
+            probe.getLogger().info("CATALOG preserved=" + preserved + " taggedUnnamed=" + taggedUnnamed
+                    + " vanilla=" + vanilla);
             probe.getLogger().info("CATALOG " + (failures == 0 ? "PASS" : "FAIL") + " checked=" + checked
                     + " rendered=" + rendered + " failures=" + failures);
             cancel();
@@ -68,7 +74,20 @@ final class CatalogProbe extends BukkitRunnable {
         Object expected = english.get(id);
         if (expected == null || !seen.add(id)) throw new AssertionError("Missing or duplicate ID");
         boolean change = !expected.equals(original.get(id));
-        var input = CraftItemStack.asNMSCopy(item.getItem());
+        var template = item.getItem();
+        byte[] snapshot = template.serializeAsBytes();
+        String tag = template.getItemMeta().getPersistentDataContainer().get(
+                Slimefun.getItemDataService().getKey(), org.bukkit.persistence.PersistentDataType.STRING);
+        var input = CraftItemStack.asNMSCopy(template);
+        if (tag == null && VANILLA_RECIPES.contains(id) && input.get(CUSTOM_NAME) == null) {
+            // No ID on the wire. A material match would also rewrite ordinary vanilla items.
+            change = false;
+            vanilla++;
+        } else if (!id.equals(tag)) {
+            throw new AssertionError("Unknown or mismatched Legacy identity");
+        } else if (input.get(CUSTOM_NAME) == null) {
+            taggedUnnamed++;
+        }
         var packet = new ClientboundContainerSetSlotPacket(1, 2, 3, input);
         var before = packet.getItem().copy();
         channel.writeOutbound(packet);
@@ -76,14 +95,31 @@ final class CatalogProbe extends BukkitRunnable {
         if (!net.minecraft.world.item.ItemStack.matches(before, packet.getItem()))
             throw new AssertionError("Source changed");
         if ((result != packet) != change) throw new AssertionError("Unexpected projection " + change);
+        if (!Arrays.equals(snapshot, template.serializeAsBytes())
+                || !net.minecraft.world.item.ItemStack.matches(input, CraftItemStack.asNMSCopy(item.getItem())))
+            throw new AssertionError("Registered template changed");
+        if (change) {
+            // An anvil name must suppress both display fields, even when the ID still matches.
+            var renamed = input.copy();
+            renamed.set(CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Renamed " + id));
+            var custom = new ClientboundContainerSetSlotPacket(1, 2, 3, renamed);
+            channel.writeOutbound(custom);
+            if (channel.readOutbound() != custom
+                    || !net.minecraft.world.item.ItemStack.matches(renamed, custom.getItem()))
+                throw new AssertionError("Renamed item changed");
+        }
+        preserved++;
         if (!change) return;
         var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), ((CraftServer) Bukkit.getServer()).getServer().registryAccess());
         try {
             var codec = ClientboundContainerSetSlotPacket.STREAM_CODEC;
             codec.encode(buf, result);
-            var display = codec.decode(buf).getItem();
+            var decoded = codec.decode(buf);
+            if (buf.isReadable() || decoded.getContainerId() != 1 || decoded.getStateId() != 2 || decoded.getSlot() != 3)
+                throw new AssertionError("Slot envelope changed");
+            var display = decoded.getItem();
             var lines = display.getOrDefault(LORE, ItemLore.EMPTY).lines().stream().map(c -> c.getString()).toList();
-            if (!display.get(CUSTOM_NAME).getString().equals(field(expected, "name"))
+            if (!display.getHoverName().getString().equals(field(expected, "name"))
                     || !lines.equals(field(expected, "lore"))) throw new AssertionError("Wrong text");
             for (var key : List.of(CUSTOM_NAME, LORE)) {
                 display.remove(key);

@@ -57,3 +57,34 @@ python3 legacy/wire/check-runs.py load 26.3 control.log enabled.log
 ```
 
 Repeat on the final Legacy candidate with the release addon set. Keep the development jar out of distribution.
+
+## Tagged-template preview on Paper 26.4.1
+
+The following separate checks use build 81, the same PR 799 core as above and preview SHA-256 `696468f67d599f649b3a5cfd7e63af7be333a9fcf07f9a8532c08ed33abdd5a1`. See [full registry results](../test/BUNDLE.md) for the difference between custom names, tagged icons and vanilla recipes. Earlier results on this page describe a different jar.
+
+### Connected inventory and storage
+
+The native sequence passed 17 checks installed, 20 removed and 20 restored. The worst interaction tick on those three boots was 17.50 ms. Tests included saved-stack merges, crafting, shift transfers, both drag buttons, cursor contents and mode transitions.
+
+For the combined storage test, use the payment setup above on 26.4.1 and add `-Dsft.allStorage=true`. Keep `-Dsft.storage=true -Dsft.payments=true -Dsft.disposable=true`, a fixed unused column and the same world and databases for the three boots. Enable readback on the second and third boots. Use the test catalog in legacy/wire, Networks 1.0.72 and QuickShop-Hikari 6.3.0.5 with the isolated Vault ledger. Keep the fixture out of distribution.
+
+```sh
+python3 legacy/wire/check-runs.py storage 26.4.1 installed.log removed.log restored.log
+```
+
+All three boots passed backpack, Cargo barrel withdrawal and reinsertion, placed Quantum and QuickShop checks. Quantum retained 80 units including its output buffer. The buffer began at zero on creation and 64 on both restarts. Each three-unit withdrawal left 13 cached and 64 buffered, and reinsertion restored 80. The template merged with a fresh item each time. QuickShop rejected the unfunded order, transferred three items for three credits and restored the initial balances and stock on sale back.
+
+An earlier exploratory readback timed out during overlapping local server startup. That run and an interrupted catalog process were excluded. The verified sequence used a fresh column and serial server boots. The three short storage intervals had respectively one, two and two ticks above 50 ms, with maxima of 104.42, 236.77 and 225.89 ms. These measurements include fixture setup. They do not establish a production latency bound or cover automatic Cargo routing on this version.
+
+### Full-bundle load, December 21, 2026
+
+The candidate compiled byte-for-byte identically against Paper 26.3, 26.4 and 26.4.1. On 26.4.1 a separate StackProbe passed 627 template checks, three saved-item merges, the outbound codec and 110,000 display stack assertions. It also verified lore-only presentation without introducing a custom name, rejection of an incorrect rule ID, and passthrough for externally named and untagged copies.
+
+For the paired eight-client run use the sustained protocol above with Paper 26.4.1 build 81, PR 799, the complete r163 bundle and its runtime dependencies. Remove StackProbe, install TranslationWireTest compiled against this Paper version and use the English and French fixtures from legacy/wire. Set `-Dsft.fullBundle=true` alongside the group and disposable flags and 3,600 rounds. This delays connections until 2,400 ticks after enable so the larger catalog can settle. Use a loopback flat world, three active processors, fixed 1,440 MiB heap and G1. Stop and restart between runs. Verify both logs with `python3 legacy/wire/check-runs.py load 26.4.1 control.log enabled.log`.
+
+| Translation | Ticks | Seconds | p95 ms | p99 ms | Max ms | Over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Removed | 3,603 | 180.122 | 5.21 | 10.53 | 52.75 | 1 |
+| Installed | 3,603 | 180.111 | 6.50 | 13.23 | 62.72 | 2 |
+
+All 45 addon binaries matched the manifest and enabled and disabled once per boot. The installed run reported 10,923 entries, zero skips, three catalogs and 83 English rules before login. Both runs passed 28,800 snapshots covering 1,555,200 stacks, 160 separate slot clicks and ten contested pickups with one winner each. Each return restored the 1,485 diamonds and personal inventory bytes matched. Both intervals averaged approximately 20 TPS. The higher enabled tail timings warrant repeat measurements on the final core. This single pair cannot predict a live server's behavior.

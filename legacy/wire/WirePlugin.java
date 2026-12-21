@@ -59,7 +59,7 @@ public final class WirePlugin extends JavaPlugin implements Listener {
                     getLogger().log(Level.SEVERE, "WIRE FAIL", t);
                 }
             });
-        }, group ? 480 : 65);
+        }, group ? (Boolean.getBoolean("sft.fullBundle") ? 2400 : 480) : 65);
     }
 
     private static void require(boolean ok, String why) {

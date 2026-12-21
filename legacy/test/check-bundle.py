@@ -8,11 +8,15 @@ import subprocess
 import sys
 import zipfile
 
+from synthetic_catalog import overrides
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("bundle", type=Path)
 parser.add_argument("plugins", type=Path)
 parser.add_argument("log", type=Path)
 parser.add_argument("--sha256", required=True)
+parser.add_argument("--minecraft", choices=["26.3", "26.4", "26.4.1"])
+parser.add_argument("--synthetic", action="store_true", help="Require the full per-ID test catalog")
 args = parser.parse_args()
 
 
@@ -25,6 +29,11 @@ require(hashlib.sha256(args.bundle.read_bytes()).hexdigest() == args.sha256, "Bu
 with zipfile.ZipFile(args.bundle) as archive:
     manifest = json.loads(archive.read("SF_ADDON_MANIFEST.json"))
 log = args.log.read_text(encoding="utf-8", errors="replace")
+if args.minecraft:
+    require(re.findall(r"Loading Paper [^\n]+ for Minecraft ([0-9.]+)", log) == [args.minecraft],
+            "Incorrect or multiple Paper versions")
+require(log.count("Stopping server") == 1 and log.count("All RegionFile I/O tasks to complete") == 1,
+        "Expected a single clean shutdown")
 names = set()
 for addon in manifest["addons"]:
     filename = addon["jar"]
@@ -51,6 +60,19 @@ count, changed = summary[0]
 require(f"{count} registered entries, 0 skipped" in log and f"Current registry size: {count}" in log,
         "Registry differs from audited count")
 require(f"English inventory overrides ready: {changed}," in log, "Rule count differs")
+directory = args.plugins / "SlimefunLegacyTranslation"
+override = directory / "en.json"
+checks = re.findall(r"CATALOG preserved=(\d+) taggedUnnamed=(\d+) vanilla=(\d+)", log)
+require(len(checks) == 1 and checks[0][0] == count, "Missing template preservation checks")
+_, unnamed, vanilla = checks[0]
+if args.synthetic:
+    require(int(unnamed) > 0 and int(changed) + int(vanilla) == int(count),
+            "Expected all tagged templates to render")
+    reference = json.loads((directory / "reference.json").read_text(encoding="utf-8"))
+    require(override.is_file() and json.loads(override.read_text(encoding="utf-8")) == overrides(reference),
+            "Expected unique synthetic text for every ID")
+else:
+    require(not override.exists(), "Default English check requires a clean catalog")
 subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / "check-english.py"),
                 str(args.plugins / "SlimefunLegacyTranslation"), count], check=True)
 print(f"PASS r{manifest['bundle_revision']} addons={len(names)} templates={count} rendered={changed}")
