@@ -169,7 +169,7 @@ final class Wire {
         bindPlayer();
     }
 
-    private void bindPlayer() throws Exception {
+    void bindPlayer() throws Exception {
         main(() -> {
             player = (CraftPlayer) Objects.requireNonNull(Bukkit.getPlayerExact(name));
             player.setInvulnerable(true);
@@ -623,7 +623,7 @@ final class Wire {
 
     void french() throws Exception {
         var info = ClientInformation.createDefault();
-        send(new ServerboundClientInformationPacket(new ClientInformation("fr_ca", info.viewDistance(),
+        if (!serverOnly()) send(new ServerboundClientInformationPacket(new ClientInformation("fr_ca", info.viewDistance(),
                 info.chatVisibility(), info.chatColors(), info.modelCustomisation(), info.mainHand(),
                 info.textFilteringEnabled(), info.allowsListing(), info.particleStatus())));
         for (int i = 0; i < 5; i++) sync();
@@ -632,6 +632,7 @@ final class Wire {
     void snapshot(int index) throws Exception {
         int previous = frames;
         sync(true);
+        if (serverOnly()) return;
         require(frames > previous && window > 0 && cursor.isEmpty(), name + " missing chest snapshot");
         for (int i = 0; i < 54; i++) {
             var item = slots[i];
@@ -652,6 +653,7 @@ final class Wire {
     void confirmWinner(boolean winner) throws Exception {
         int previous = frames;
         sync(true);
+        if (serverOnly()) return;
         require(frames > previous && window > 0 && slots[53].isEmpty(), name + " contested slot");
         require(cursor.getCount() == (winner ? 54 : 0), name + " contested cursor");
     }
@@ -660,7 +662,7 @@ final class Wire {
         if (take) sample = slots[index];
         int amount = index + 1;
         click(index, 0, ContainerInput.PICKUP, take ? amount : 0, index, take ? 0 : amount);
-        require(cursor.getCount() == (take ? amount : 0), name + " cursor count");
+        if (!serverOnly()) require(cursor.getCount() == (take ? amount : 0), name + " cursor count");
     }
 
     void switchLanguages(int amount) throws Exception {

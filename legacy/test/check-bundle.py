@@ -18,6 +18,7 @@ parser.add_argument("--sha256", required=True)
 parser.add_argument("--minecraft", choices=["26.3", "26.4", "26.4.1"])
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--load-control", type=Path, help="Removed log to pair with the installed load log")
+parser.add_argument("--load-clients", nargs=2, type=Path, help="Split load client logs, removed then installed")
 parser.add_argument("--rounds", type=int, help="Expected number of refreshes per client in load mode")
 mode.add_argument("--synthetic", action="store_true", help="Require the full per-ID test catalog")
 args = parser.parse_args()
@@ -32,6 +33,7 @@ require(hashlib.sha256(args.bundle.read_bytes()).hexdigest() == args.sha256, "Bu
 with zipfile.ZipFile(args.bundle) as archive:
     manifest = json.loads(archive.read("SF_ADDON_MANIFEST.json"))
 require(args.load_control or args.rounds is None, "--rounds requires --load-control")
+require(args.load_control or not args.load_clients, "--load-clients requires --load-control")
 if args.load_control:
     require(args.minecraft and args.rounds, "Paired load verification requires --minecraft and --rounds")
 names = set()
@@ -82,7 +84,8 @@ if args.load_control:
             "Clients connected before catalog was ready")
     subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / "wire/check-runs.py"),
                     "load", args.minecraft, str(args.load_control), str(args.log),
-                    "--rounds", str(args.rounds)], check=True)
+                    "--rounds", str(args.rounds),
+                    *(["--load-clients", *args.load_clients] if args.load_clients else [])], check=True)
     print(f"PASS r{manifest['bundle_revision']} addons={len(names)} templates={counts[0]} rounds={args.rounds}")
     sys.exit(0)
 

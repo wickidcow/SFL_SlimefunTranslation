@@ -23,6 +23,61 @@ final class Bridge {
         out = new DataOutputStream(socket.getOutputStream());
     }
 
+    // Each native client has its own ordered control socket. The game connections carry every item.
+    static void load(WirePlugin plugin, org.bukkit.inventory.ItemStack template, boolean active,
+                     net.minecraft.core.RegistryAccess registry, String role) throws Exception {
+        boolean server = role.equals("server");
+        var loopback = InetAddress.getByName("127.0.0.1");
+        int port = Integer.getInteger("sft.barrierPort", 25697);
+        int target = Bukkit.getPort();
+        int protocol = SharedConstants.getProtocolVersion();
+        UUID session = UUID.randomUUID();
+        var sockets = new Socket[Group.CLIENTS];
+        var controls = new Bridge[sockets.length];
+        try {
+            try (var listener = server ? new ServerSocket(port, sockets.length, loopback) : null) {
+                if (server) {
+                    listener.setSoTimeout(120000);
+                    plugin.getLogger().info("SPLIT READY");
+                }
+                for (int i = 0; i < sockets.length; i++) {
+                    sockets[i] = server ? listener.accept() : new Socket(loopback, port);
+                    var b = controls[i] = new Bridge(sockets[i], server);
+                    b.out.writeInt(i);
+                    b.out.writeInt(protocol);
+                    b.out.writeInt(Group.ROUNDS);
+                    if (b.in.readInt() != i || b.in.readInt() != protocol || b.in.readInt() != Group.ROUNDS)
+                        throw new IOException("Mismatched load client, protocol or rounds");
+                    if (server) {
+                        b.out.writeUTF(session.toString());
+                        b.out.writeInt(target);
+                        b.out.writeBoolean(active);
+                    } else {
+                        UUID id = UUID.fromString(b.in.readUTF());
+                        int backend = b.in.readInt();
+                        boolean enabled = b.in.readBoolean();
+                        if (backend == Bukkit.getPort() || (i > 0 && (!session.equals(id)
+                                || target != backend || active != enabled))) throw new IOException("Mixed load sessions");
+                        session = id;
+                        target = backend;
+                        active = enabled;
+                    }
+                }
+            }
+            new Group(plugin, template, active).run(target, registry, controls);
+            plugin.getLogger().info("SPLIT PASS role=" + role + " run=" + session + " protocol=" + protocol
+                    + " translation=" + active + " rounds=" + Group.ROUNDS);
+        } finally {
+            for (var socket : sockets) if (socket != null) socket.close();
+        }
+    }
+
+    boolean won(boolean serverResult) throws IOException {
+        if (!server) return in.readBoolean();
+        out.writeBoolean(serverResult);
+        return serverResult;
+    }
+
     static void run(Wire wire, net.minecraft.core.RegistryAccess registry, String role) throws Exception {
         if (Boolean.getBoolean("sft.storage") || Boolean.getBoolean("sft.cargo") || Boolean.getBoolean("sft.group"))
             throw new IllegalStateException("Bridge requires the single inventory suite");

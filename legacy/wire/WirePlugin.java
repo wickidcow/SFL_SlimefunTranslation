@@ -72,6 +72,15 @@ public final class WirePlugin extends JavaPlugin implements Listener {
     @Override public void onEnable() {
         if (!Boolean.getBoolean("sft.disposable") || !Bukkit.getIp().equals("127.0.0.1")
                 || Bukkit.getOnlineMode() || !Bukkit.getOnlinePlayers().isEmpty()) return;
+        String loadRole = System.getProperty("sft.groupRole");
+        if (loadRole != null) {
+            require(group && Set.of("server", "client").contains(loadRole) && Bukkit.hasWhitelist()
+                    && System.getProperty("sft.bridge") == null && !Boolean.getBoolean("sft.storage")
+                    && !Boolean.getBoolean("sft.cargo"), "Invalid split load settings");
+            if (loadRole.equals("client"))
+                require(Bukkit.getPluginManager().getPlugin("SlimefunLegacyTranslation") == null
+                        && !Boolean.getBoolean("sft.profileTicks"), "Client requires a clean codec fixture");
+        }
         String phase = System.getProperty("sft.essentials");
         if (phase != null && (!Set.of("buy", "sell", "verify").contains(phase)
                 || phase.equals("buy") == Boolean.getBoolean("sft.readback")
@@ -107,13 +116,14 @@ public final class WirePlugin extends JavaPlugin implements Listener {
                     if ("buy".equals(System.getProperty("sft.essentials")))
                         new Wire(this, "SftMerchant", template, false).connect(port, registry, null, -1);
                     if (role != null) Bridge.run(new Wire(this, "SftWireTest", template, active), registry, role);
+                    else if (loadRole != null) Bridge.load(this, template, active, registry, loadRole);
                     else if (group) new Group(this, template, active).run(port, registry);
                     else new Wire(this, "SftWireTest", template, active).connect(port, registry, null, -1);
                 } catch (Throwable t) {
                     getLogger().log(Level.SEVERE, "WIRE FAIL", t);
                 }
             });
-        }, group ? (Boolean.getBoolean("sft.fullBundle") ? 2400 : 480) : 65);
+        }, group && !"client".equals(loadRole) ? (Boolean.getBoolean("sft.fullBundle") ? 2400 : 480) : 65);
     }
 
     private static void require(boolean ok, String why) {

@@ -9,8 +9,8 @@ import org.bukkit.inventory.ItemStack;
 
 /** Eight clients observe one inventory. Only server-thread callbacks touch Bukkit state. */
 final class Group {
-    private static final int CLIENTS = 8;
-    private static final int ROUNDS = Integer.getInteger("sft.rounds", 240);
+    static final int CLIENTS = 8;
+    static final int ROUNDS = Integer.getInteger("sft.rounds", 240);
     private final WirePlugin plugin;
     private final ItemStack template;
     private final boolean active;
@@ -27,13 +27,23 @@ final class Group {
     }
 
     void run(int port, RegistryAccess registry) throws Exception {
+        run(port, registry, null);
+    }
+
+    void run(int port, RegistryAccess registry, Bridge[] controls) throws Exception {
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             var tasks = new ArrayList<Future<Void>>();
             for (int i = 0; i < CLIENTS; i++) {
                 int index = i;
                 tasks.add(pool.submit(() -> {
                     try {
-                        new Wire(plugin, "SftLoad" + index, template, active).connect(port, registry, this, index);
+                        Wire w = new Wire(plugin, "SftLoad" + index, template, active);
+                        if (controls != null) w.bridge = controls[index];
+                        if (w.bridge != null && w.bridge.server) {
+                            w.bindPlayer();
+                            exercise(w, index);
+                        } else w.connect(port, registry, this, index);
+                        if (w.bridge != null) w.bridge.finish();
                         return null;
                     } catch (Throwable error) {
                         phase.forceTermination();
@@ -89,8 +99,8 @@ final class Group {
             }
         });
         meet();
-        if (w.attached() != (active && index != 0)) throw new IllegalStateException("Wrong permission state");
         w.main(() -> {
+            if (w.attached() != (active && index != 0)) throw new IllegalStateException("Wrong permission state");
             // First-time users may have a guide. Preserve it and verify the entire inventory.
             var items = w.player.getInventory().getContents();
             for (var item : items) if (item != null && item.isSimilar(template))
@@ -128,9 +138,10 @@ final class Group {
             meet();
             if (index == 0) w.main(() -> checkRace(w));
             meet();
-            w.confirmWinner(index == winner);
+            boolean won = w.bridge == null ? index == winner : w.bridge.won(index == winner);
+            w.confirmWinner(won);
             meet();
-            if (index == winner) w.pick(53, false);
+            if (won) w.pick(53, false);
             meet();
             if (index == 0) w.main(() -> check(w, false));
             meet();

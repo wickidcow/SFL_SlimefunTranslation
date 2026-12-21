@@ -189,3 +189,35 @@ Both copies passed the checksum and lifecycle checks. The installed copy loaded 
 The slowest installed tick was the first measured refresh. It spent 116.97 ms between hooks with 64.33 ms of server thread CPU time. Nine further ticks exceeded 50 ms. No recorded GC pause overlapped any over-budget hook interval on either boot. Sampled server stacks included inventory synchronization and world ticking. None of the 1,481 installed server thread execution samples contained a Translation frame. Of 4,427 execution samples on other threads, 1,444 included Translation. In 1,394 of those the innermost Translation frame was the downstream Netty write at InventoryView.java line 149, which includes packet encoding. The remaining 50 contained a rendering or lookup frame. The control had no Translation frames.
 
 Both windows averaged about 20 TPS. The installed tail was worse in both boot orders. These results leave the performance question open. The clients share the server JVM, JFR adds overhead and the sample counts cannot establish causation. Separate client decoding from server CPU and compare matched packet traffic with presentation enabled and bypassed before making production claims. Repeat against the exact 4.1.86 core, addon archive and final Translation build. Keep recordings and test plugins out of distribution.
+
+### Separate client JVM, December 21, 2026
+
+Use the reversed load procedure above with a second disposable Paper JVM for the eight native protocol clients. This separates client packet decoding, allocation and garbage collection from the measured JVM. Both processes must use loopback, different game ports, the test whitelist, the same Paper build and Legacy core, and identical TranslationWireTest jars. Keep network compression disabled. Use fresh copies of the same stopped server for both measurements, with the same test catalogs on disk. Start without Translation, then repeat with the preview added only on the backend. Keep the full bundle and its dependencies on the backend.
+
+1. On the backend, add `-Dsft.groupRole=server` to the profiling options above. Wait for SPLIT READY.
+2. Within 120 seconds start the second Paper instance. Its plugins are Legacy and TranslationWireTest only. Use `-Dsft.disposable=true -Dsft.group=true -Dsft.groupRole=client -Dsft.rounds=12000 -Xms960M -Xmx960M -XX:ActiveProcessorCount=3 -XX:+UseG1GC`. Do not enable profiling on the client. The client fixture hosts protocol codecs and opens eight real game connections to the backend.
+3. Both processes use the same loopback control port (default 25697, configurable with `-Dsft.barrierPort`). Each client has its own numbered synchronization channel. The two sides check protocol, test length and client order. They share a run ID, the backend port, Translation state and contested winner flags. Items and clicks travel only over the game connections. The backend checks server inventories, counts and metadata. The client checks the decoded chest contents, locale-specific text and cursors against the predicted counts.
+4. Require GROUP PASS and matching SPLIT PASS lines on both sides before shutting down cleanly. Keep the four latest.log files from the two pairs. Run the following from the repository root with paths set to the saved logs and stopped backend plugin directories. Use the same JFR reader as above with the two backend logs.
+
+```sh
+for plugins in "$REMOVED_PLUGINS" "$INSTALLED_PLUGINS"; do
+  python3 legacy/test/check-bundle.py "$BUNDLE" "$plugins" installed.log \
+    --sha256 "$BUNDLE_SHA256" --minecraft 26.4.1 --rounds 12000 \
+    --load-control removed.log --load-clients removedclient.log installedclient.log || exit 1
+done
+```
+
+The paired run used Paper 26.4.1 build 81, Temurin 25.0.5.1+2 and the [master 4.1.85 core, corrected development jar and r163 archive](../test/BUNDLE.md#supreme-english-corrections-december-21-2026). All four JVMs used identical Paper, Legacy and harness binaries. The backend used logical CPUs 0–2, the clients 3–5 on the same host. Both worlds used peaceful flat terrain, seed 813246, view distance 2 and simulation distance 2. The JVMs reported unavailable online services in the offline fixture. SlimeGlue registered its protection module on retry before the clients joined.
+
+| Translation | Ticks | Seconds | Paper p95 ms | Paper p99 ms | Max ms | Over 50 ms | Thread CPU p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Removed | 12,003 | 600.128 | 4.89 | 10.07 | 44.96 | 0 | 5.42 |
+| Installed | 12,009 | 600.426 | 4.34 | 9.09 | 87.96 | 2 | 5.20 |
+
+Both backend directories matched all 45 addon digests. The installed backend prepared 10,923 entries with zero skips, three catalogs and 99 English overrides including the test fixtures. Each pair verified 96,000 snapshots, 5,184,000 displayed stacks, 160 individual clicks and ten single-winner contested pickups. All 1,485 items returned to their slots, normalized metadata matched and personal inventory bytes stayed unchanged. The log checker rejected missing, swapped and repeated client logs and an unrelated short run.
+
+Both windows averaged about 20 TPS. The installed backend's two over-budget ticks were samples 16 and 35, at 87.96 and 51.12 ms. GC pauses overlapped the hook intervals by 73.41 and 30.46 ms, with 3.97 and 11.36 ms of server thread CPU time. None of the 534 server thread execution samples contained Translation. Of 977 samples on other threads containing Translation, 933 were at the downstream write and 44 included rendering or lookup.
+
+The higher p95 and p99 seen in the shared JVM did not recur in this pair. The two slow ticks remain relevant, and this test cannot attribute GC pressure to any one plugin. These are eight scripted clients with a single shared chest. They do not establish performance at production concurrency, graphical rendering or compatibility with the final 4.1.86 binaries.
+
+Two smaller checks used Legacy, the installed preview and the harness without the addon bundle. The split smoke test passed 40 rounds per player. The original single-JVM group mode passed its default 240 rounds per player with 1,920 snapshots, 103,680 stacks and ten contested pickups.

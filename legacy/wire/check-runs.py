@@ -10,6 +10,7 @@ parser.add_argument("version", choices=["26.3", "26.4", "26.4.1"])
 parser.add_argument("logs", nargs="+", type=Path)
 parser.add_argument("--via", choices=["26.4", "26.4.1"], help="Client codec fixture version")
 parser.add_argument("--clients", nargs=3, type=Path, help="Matching installed, removed and restored client logs")
+parser.add_argument("--load-clients", nargs=2, type=Path, help="Split load client logs, removed then installed")
 parser.add_argument("--requests", action="store_true", help="Require connected Geyser stack requests")
 parser.add_argument("--balances", nargs=3, type=Path, help="Three stopped Essentials userdata directories")
 parser.add_argument("--rounds", type=int, help="Exact load refresh count per client (default 3600)")
@@ -28,6 +29,7 @@ def once(regex, source=None):
 
 
 require(bool(args.via) == bool(args.clients), "Use --via and --clients together")
+require(not args.load_clients or args.suite == "load", "Split clients require the load suite")
 require(bool(args.balances) == (args.suite == "essentials"), "Use --balances only with essentials")
 if args.balances:
     require(all(path.is_dir() for path in args.balances), "Missing stopped Essentials snapshots")
@@ -39,7 +41,7 @@ if args.requests:
     require(args.suite == "native" and args.version == "26.3" and not args.via, "Expected native 26.3 requests")
 if args.via:
     require(args.suite == "native" and args.version == "26.3", "Expected the 26.3 inventory server")
-logs = args.logs + (args.clients or [])
+logs = args.logs + (args.clients or args.load_clients or [])
 require(len({p.resolve() for p in logs}) == len(logs), "Repeated log")
 sessions = set()
 modes = [False, True] if args.suite == "load" else [True, False, True]
@@ -54,7 +56,8 @@ for index, (log, enabled) in enumerate(zip(args.logs, modes)):
         once("WIRE LOGIN " + client + "$")
     if enabled:
         once(r"English inventory overrides ready: [1-9]\d*, catalogs [1-9]\d*")
-    client = args.clients[index].read_text(encoding="utf-8", errors="replace") if args.via else ""
+    peers = args.clients or args.load_clients
+    client = peers[index].read_text(encoding="utf-8", errors="replace") if peers else ""
     for bad in ("WIRE FAIL", "STORAGE FAIL", "Inventory rendering disabled", "Error occurred while enabling",
                 "Error occurred while disabling", "generated an exception", "OutOfMemoryError", "NoSuchMethodError"):
         require(bad not in data and bad not in client, f"{log}: {bad}")
@@ -152,9 +155,33 @@ for index, (log, enabled) in enumerate(zip(args.logs, modes)):
         once("STORAGE PASS shop inventory")
         once("STORAGE VERIFIED shop restart=" + str(index > 0).lower())
     elif args.suite == "load":
-        frames, stacks = once("GROUP PASS translation=" + state + r" clients=8 contested=10 snapshots=(\d+) stacks=(\d+)")
+        summary = "GROUP PASS translation=" + state + r" clients=8 contested=10 snapshots=(\d+) stacks=(\d+)$"
+        frames, stacks = once(summary)
         elapsed = int(once(r"WIRE ticks=.* elapsedMs=(\d+) "))
         rounds = args.rounds or 3600
+        if args.load_clients:
+            once("SPLIT READY$")
+            once("SPLIT PASS .+$")
+            once("SPLIT PASS .+$", client)
+            protocol = {"26.3": 777, "26.4": 778, "26.4.1": 779}[args.version]
+            result = (r" run=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})"
+                      rf" protocol={protocol} translation={state} rounds={rounds}$")
+            run = once("SPLIT PASS role=server" + result)
+            require(run not in sessions, "Repeated split session")
+            sessions.add(run)
+            for prefix in ("Loading Paper ", "Enabling Slimefun v", "Enabling TranslationWireTest v"):
+                version = prefix + r"(.+)$"
+                require(once(version) == once(version, client), f"Split versions differ for {prefix}")
+            once(r"Stopping server$", client)
+            once("All RegionFile I/O tasks to complete", client)
+            for name in clients:
+                once("WIRE LOGIN " + name + "$", client)
+            require("Enabling SlimefunLegacyTranslation" not in client and "WIRE ticks=" not in client
+                    and "SPLIT READY" not in client, "Expected a clean client process")
+            require(once("SPLIT PASS role=client" + result, client) == run, "Split session mismatch")
+            require(once(summary, client) == (frames, stacks), "Client snapshot totals differ")
+        else:
+            require("SPLIT READY" not in data and "SPLIT PASS" not in data, "Missing split client logs")
         for milestone in range(1200, rounds + 1, 1200):
             once(f"Measured ticks {milestone}$")
         p99 = once(r"WIRE ticks=.* p99ms=([\d.]+) ")

@@ -14,12 +14,14 @@ class RunChecks(unittest.TestCase):
         self.logs = [self.root / f"{i}.log" for i in range(3)]
         self.balances = [self.root / f"accounts{i}" for i in range(3)]
 
-    def check(self, suite, error=None, rounds=12000):
+    def check(self, suite, error=None, rounds=12000, peers=None):
         command = [sys.executable, Path(__file__).with_name("check-runs.py"), suite, "26.4.1"]
         if suite == "essentials":
             command.extend([*self.logs, "--balances", *self.balances])
         else:
             command.extend([*self.logs[:2], "--rounds", str(rounds)])
+        if peers:
+            command.extend(["--load-clients", *peers])
         result = subprocess.run(command, capture_output=True, text=True)
         if error is None:
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -75,13 +77,46 @@ class RunChecks(unittest.TestCase):
         self.balances[2] = self.balances[1]
         self.check("essentials", "Repeated balance snapshot")
 
-    def test_load(self):
+    def load_logs(self):
         for i in range(2):
             self.write(i, bool(i), [
                 *(f"WIRE LOGIN SftLoad{n}" for n in range(8)),
                 *(f"Measured ticks {n}" for n in range(1200, 12001, 1200)),
                 "WIRE ticks=12007 p95ms=3 p99ms=4 elapsedMs=600300 maxms=12 over50ms=0",
                 f"GROUP PASS translation={str(bool(i)).lower()} clients=8 contested=10 snapshots=96000 stacks=5184000"])
+
+    def test_split_load(self):
+        self.load_logs()
+        peers = [self.root / f"client{i}.log" for i in range(2)]
+        for i, path in enumerate(self.logs[:2]):
+            raw = path.read_text()
+            result = f" run=00000000-0000-4000-8000-{i:012d} protocol=779 translation={str(bool(i)).lower()} rounds=12000\n"
+            versions = "Enabling Slimefun v4.1.85\nEnabling TranslationWireTest v1\n"
+            path.write_text(versions + raw + "SPLIT READY\nSPLIT PASS role=server" + result)
+            peers[i].write_text(versions + "".join(line for line in raw.splitlines(True)
+                                        if not line.startswith(("WIRE ticks", "Measured", "Enabling", "English")))
+                                + "SPLIT PASS role=client" + result)
+        self.check("load", peers=peers)
+        self.check("load", "Missing split client logs")
+        self.check("load", "Repeated log", peers=self.logs[:2])
+        original = peers[1].read_text()
+        for old, new, error in [
+            ("-000000000001", "-000000000002", "session mismatch"),
+            ("Paper fixture", "Paper different-build", "versions differ"),
+            ("v4.1.85", "v4.1.83", "versions differ"),
+            ("SPLIT PASS", "SPLIT PASS stale\nSPLIT PASS", "expected once"),
+            ("protocol=779", "protocol=778", "expected once"),
+            ("rounds=12000", "rounds=3600", "expected once"),
+            ("snapshots=96000", "snapshots=95999", "totals differ"),
+            ("WIRE LOGIN SftLoad6", "WIRE FAIL", "WIRE FAIL"),
+            ("Stopping server", "Enabling SlimefunLegacyTranslation\nStopping server", "clean client"),
+        ]:
+            with self.subTest(old=old):
+                peers[1].write_text(original.replace(old, new))
+                self.check("load", error, peers=peers)
+
+    def test_load(self):
+        self.load_logs()
         self.check("load")
         self.check("load", "incomplete sustained sample", rounds=3600)
         original = self.logs[1].read_text()
