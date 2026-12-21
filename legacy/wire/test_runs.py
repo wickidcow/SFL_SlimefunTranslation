@@ -1,4 +1,4 @@
-"""Negative controls for the payment and sustained-load log checker. No server required."""
+"""Negative controls for inventory, payment and sustained-load logs. No server required."""
 from pathlib import Path
 import subprocess
 import sys
@@ -16,7 +16,9 @@ class RunChecks(unittest.TestCase):
 
     def check(self, suite, error=None, rounds=12000, peers=None):
         command = [sys.executable, Path(__file__).with_name("check-runs.py"), suite, "26.4.1"]
-        if suite == "essentials":
+        if suite == "native":
+            command.extend([*self.logs, "--open-views"])
+        elif suite == "essentials":
             command.extend([*self.logs, "--balances", *self.balances])
         else:
             command.extend([*self.logs[:2], "--rounds", str(rounds)])
@@ -36,6 +38,37 @@ class RunChecks(unittest.TestCase):
                            "English inventory overrides ready: 3, catalogs 1"])
         self.logs[index].write_text("\n".join([*common, *body, "Stopping server",
                                                "All RegionFile I/O tasks to complete"]), encoding="utf-8")
+
+    def test_open_views(self):
+        steps = ["initial", "fr_ca", "creative", "survival", "en_us"]
+        for index in range(3):
+            checks = ["blocked recipe", "craft", "deposit", "shift craft merge", "shift to storage",
+                      "left drag", "right drag", "merge", "holding before mode change", "creative holding",
+                      "survival restored"]
+            for number in range(3):
+                checks.extend([f"creative echo {number}", f"survival {number}"])
+            if index:
+                checks += ["persisted inventory", "persisted merge", "old plus newly crafted"]
+            body = ["WIRE LOGIN SftWireTest", *(f"WIRE PASS {name}" for name in checks),
+                    "WIRE ticks=84 p95ms=2 p99ms=3 elapsedMs=4200 maxms=3 over50ms=0",
+                    *(f"OPEN VIEW {step} total=8" for step in steps), "WIRE PASS open views merged",
+                    f"WIRE COMPLETE translation={str(index != 1).lower()}"]
+            self.write(index, index != 1, body)
+            path = self.logs[index]
+            path.write_text(path.read_text().replace("catalogs 1", "catalogs 3"))
+        self.check("native")
+        original = self.logs[2].read_text()
+        for old, new, error in [
+            ("catalogs 3", "catalogs 1", "catalogs 3"),
+            ("OPEN VIEW creative total=8", "", "incomplete open views"),
+            ("fr_ca total=8", "fr_ca total=7", "incomplete open views"),
+            ("initial total=8", "initial total=8\nOPEN VIEW initial total=8", "incomplete open views"),
+            ("survival total=8", "creative total=8", "incomplete open views"),
+            ("open views merged", "not merged", "open views merged"),
+        ]:
+            with self.subTest(old=old):
+                self.logs[2].write_text(original.replace(old, new))
+                self.check("native", error)
 
     def test_settlement(self):
         for i, phase in enumerate(("buy", "sell", "verify")):

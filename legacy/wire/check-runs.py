@@ -11,6 +11,7 @@ parser.add_argument("logs", nargs="+", type=Path)
 parser.add_argument("--via", choices=["26.4", "26.4.1"], help="Client codec fixture version")
 parser.add_argument("--clients", nargs=3, type=Path, help="Matching installed, removed and restored client logs")
 parser.add_argument("--load-clients", nargs=2, type=Path, help="Split load client logs, removed then installed")
+parser.add_argument("--open-views", action="store_true", help="Require chest, cursor and offhand transitions")
 parser.add_argument("--requests", action="store_true", help="Require connected Geyser stack requests")
 parser.add_argument("--balances", nargs=3, type=Path, help="Three stopped Essentials userdata directories")
 parser.add_argument("--rounds", type=int, help="Exact load refresh count per client (default 3600)")
@@ -37,6 +38,8 @@ if args.balances:
 if args.rounds is not None:
     require(args.suite == "load" and 3600 <= args.rounds <= 72000 and args.rounds % 1200 == 0,
             "Use load with a multiple of 1200 rounds between 3600 and 72000")
+if args.open_views:
+    require(args.suite == "native" and not args.via and not args.requests, "Expected native open views")
 if args.requests:
     require(args.suite == "native" and args.version == "26.3" and not args.via, "Expected native 26.3 requests")
 if args.via:
@@ -99,6 +102,12 @@ for index, (log, enabled) in enumerate(zip(args.logs, modes)):
             tests.extend([f"creative echo {i}", f"survival {i}"])
         if index:
             tests.extend(["persisted inventory", "persisted merge", "old plus newly crafted"])
+        if args.open_views:
+            if enabled:
+                once(r"English inventory overrides ready: [1-9]\d*, catalogs 3$")
+            expected = [f"{step} total=8" for step in ("initial", "fr_ca", "creative", "survival", "en_us")]
+            require(re.findall(r"OPEN VIEW (.*)$", data, re.M) == expected, f"{log}: incomplete open views")
+            tests.append("open views merged")
         if args.requests:
             expected = [f"{protocol}-{index * 5 + action}"
                         for index, protocol in enumerate((2168, 2169, 2193, 2225, 2259))

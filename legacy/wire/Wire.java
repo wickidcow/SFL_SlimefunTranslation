@@ -207,6 +207,9 @@ final class Wire {
     void sync() throws Exception { sync(false); }
 
     private int frames;
+    private int chestId;
+    private ItemStack offhand = ItemStack.EMPTY;
+
     private void sync(boolean refresh) throws Exception {
         int id = ++marker;
         main(() -> {
@@ -218,20 +221,35 @@ final class Wire {
             var p = read();
             if (watchCreative && p instanceof ClientboundGameEventPacket game
                     && game.getEvent() == ClientboundGameEventPacket.CHANGE_GAME_MODE && game.getParam() == 1) {
-                visible(slots[10], false);
-                if (!cursor.isEmpty()) visible(cursor, false);
+                if (chestId != 0) checkDisplay(false, false);
+                else {
+                    visible(slots[10], false);
+                    if (!cursor.isEmpty()) visible(cursor, false);
+                }
                 recordMode("creative");
                 modeSeen = true;
             }
             if (p instanceof ClientboundPingPacket ping && ping.getId() == id) return;
             if (p instanceof ClientboundContainerSetContentPacket c) {
                 frames++;
+                if (c.containerId() == 0) {
+                    offhand = c.items().get(45);
+                    // A player-menu refresh must not replace the open menu's cursor or state ID.
+                    if (chestId != 0) {
+                        slots[28] = c.items().get(10);
+                        slots[30] = c.items().get(12);
+                        continue;
+                    }
+                }
                 window = c.containerId();
                 state = c.stateId();
                 cursor = c.carriedItem();
                 for (int i = 0; i < c.items().size(); i++) slots[i] = c.items().get(i);
             }
+            if (p instanceof ClientboundSetPlayerInventoryPacket inv && inv.slot() == 40)
+                offhand = inv.contents();
             if (p instanceof ClientboundContainerSetSlotPacket s && s.getContainerId() == window) {
+                if (window == 0 && s.getSlot() == 45) offhand = s.getItem();
                 state = s.getStateId();
                 slots[s.getSlot()] = s.getItem();
             }
@@ -622,6 +640,7 @@ final class Wire {
         click(13, 0, ContainerInput.PICKUP, 0, 13, 1);
         verify("survival restored", 0, 0, 10, 6, 12, 1, 13, 1);
         main(this::reportTicks);
+        if (Boolean.getBoolean("sft.openViews")) openViews();
         if (javaFrames != null) {
             boolean resume = Boolean.getBoolean("sft.resume");
             require(javaFrames.size() == (resume ? 4 : 2), "missing inventory capture");
@@ -655,9 +674,95 @@ final class Wire {
 
     boolean attached() { return channel.pipeline().get("sft_english") != null; }
 
-    void french() throws Exception {
+    private void checkDisplay(boolean translated, boolean french) {
+        require(window == chestId && slots[0].getCount() == 2 && slots[28].getCount() == 2
+                && slots[30].getCount() == 1 && offhand.getCount() == 1 && cursor.getCount() == 2,
+                "open inventory counts or menu changed");
+        for (var item : List.of(slots[0], slots[28], slots[30], offhand))
+            require(ItemStack.isSameItemSameComponents(item, cursor), "mixed display components");
+        if (translated && french) {
+            var lines = cursor.get(LORE).lines();
+            require(cursor.get(CUSTOM_NAME).getString().equals("Diamant synthétique")
+                    && lines.size() == 1 && lines.getFirst().getString().equals("Aperçu seulement"), "French cursor");
+        } else visible(cursor, translated);
+    }
+
+    private void checkOpen(String step, boolean translated, boolean french) throws Exception {
+        checkDisplay(translated, french);
+        main(() -> {
+            var view = player.getOpenInventory();
+            require(view.getTopInventory().getSize() == 27, "closed chest");
+            for (int i = 0; i < 27; i++) validate(view.getItem(i), i == 0 ? 2 : 0, step + " chest " + i);
+            for (int i = 0; i < player.getInventory().getSize(); i++) {
+                int expected = switch (i) { case 10 -> 2; case 12, 40 -> 1; default -> 0; };
+                validate(player.getInventory().getItem(i), expected, step + " player " + i);
+            }
+            validate(player.getItemOnCursor(), 2, step + " cursor");
+        });
+        getLogger().info("OPEN VIEW " + step + " total=8");
+    }
+
+    private void openViews() throws Exception {
+        main(() -> {
+            var inv = player.getInventory();
+            inv.setItemInOffHand(inv.getItem(13));
+            inv.setItem(13, null);
+            var chest = Bukkit.createInventory(null, 27);
+            var stack = inv.getItem(10).clone();
+            stack.setAmount(4);
+            chest.setItem(0, stack);
+            stack.setAmount(2);
+            inv.setItem(10, stack);
+            player.updateInventory();
+            player.openInventory(chest);
+        });
+        sync();
+        sync();
+        require(window > 0, "missing chest");
+        chestId = window;
+        sample = slots[0];
+        click(0, 1, ContainerInput.PICKUP, 2, 0, 2);
+        checkOpen("initial", active, false);
+        language("fr_ca");
+        checkOpen("fr_ca", active, true);
+        modeSeen = false;
+        watchCreative = true;
+        main(() -> player.setGameMode(GameMode.CREATIVE));
+        sync();
+        sync();
+        watchCreative = false;
+        require(modeSeen, "missing creative event with chest");
+        checkOpen("creative", false, false);
+        main(() -> player.setGameMode(GameMode.SURVIVAL));
+        sync();
+        sync();
+        checkOpen("survival", active, true);
+        language("en_us");
+        checkOpen("en_us", active, false);
+        sample = cursor;
+        click(0, 0, ContainerInput.PICKUP, 0, 0, 4);
+        click(0, 0, ContainerInput.PICKUP, 4, 0, 0);
+        click(28, 0, ContainerInput.PICKUP, 0, 28, 6);
+        main(() -> {
+            for (var item : player.getOpenInventory().getTopInventory().getContents()) validate(item, 0, "drained");
+            validate(player.getItemOnCursor(), 0, "merged cursor");
+            var inv = player.getInventory();
+            validate(inv.getItem(10), 6, "merged player");
+            validate(inv.getItemInOffHand(), 1, "merged offhand");
+            validate(inv.getItem(13), 0, "return slot");
+            player.closeInventory();
+            inv.setItem(13, inv.getItemInOffHand());
+            inv.setItemInOffHand(null);
+        });
+        chestId = 0;
+        verify("open views merged", 0, 0, 10, 6, 12, 1, 13, 1);
+    }
+
+    void french() throws Exception { language("fr_ca"); }
+
+    private void language(String locale) throws Exception {
         var info = ClientInformation.createDefault();
-        if (!serverOnly()) send(new ServerboundClientInformationPacket(new ClientInformation("fr_ca", info.viewDistance(),
+        if (!serverOnly()) send(new ServerboundClientInformationPacket(new ClientInformation(locale, info.viewDistance(),
                 info.chatVisibility(), info.chatColors(), info.modelCustomisation(), info.mainHand(),
                 info.textFilteringEnabled(), info.allowsListing(), info.particleStatus())));
         for (int i = 0; i < 5; i++) sync();

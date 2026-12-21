@@ -221,3 +221,29 @@ Both windows averaged about 20 TPS. The installed backend's two over-budget tick
 The higher p95 and p99 seen in the shared JVM did not recur in this pair. The two slow ticks remain relevant, and this test cannot attribute GC pressure to any one plugin. These are eight scripted clients with a single shared chest. They do not establish performance at production concurrency, graphical rendering or compatibility with the final 4.1.86 binaries.
 
 Two smaller checks used Legacy, the installed preview and the harness without the addon bundle. The split smoke test passed 40 rounds per player. The original single-JVM group mode passed its default 240 rounds per player with 1,920 snapshots, 103,680 stacks and ten contested pickups.
+
+## Open chest and occupied cursor, December 21, 2026
+
+The [Java replay](../client/README.md) showed that a stale original and a translated copy cannot merge on the client. This connected test checks whether the normal automatic refresh keeps all five stacks consistent while the player's inventory menu and a chest are both in use.
+
+Follow the [single-player instructions](README.md) on a new whitelisted loopback fixture per version. Use the wire en.json and copy fr.json and fr_ca.json into plugins/SlimefunLegacyTranslation/locales/. Add `-Dsft.openViews=true` on all three boots. Keep the same world for removal and restoration. Use a separate fixture for Java capture, storage, Cargo, load, bridge and Bedrock runs. After each clean shutdown save latest.log. For example, run the following for 26.4.1.
+
+```sh
+python3 legacy/wire/check-runs.py native 26.4.1 installed.log removed.log restored.log --open-views
+```
+
+The fixture redistributes the eight existing Synthetic Diamonds between the chest, two player slots and the offhand. A right-click picks up half the chest stack. With two diamonds still on the cursor, the client selects Canadian French, enters creative, returns to survival and selects English. No test-triggered inventory refresh occurs between these transitions. The client keeps the chest cursor and state ID separate from the player menu. It checks stack components against the cursor, including the offhand, and requires original text before the creative mode packet takes effect. The server independently verifies the counts and normalized serialized bytes in the entire chest and player inventory plus cursor at each checkpoint. Real pickup packets merge the cursor back into the chest and the chest into the player stack. The fixture restores the offhand item to its original slot for the restart checks.
+
+The ordinary wire timing window ends before the open-chest steps. These checks sample packet state at specific points. They do not measure rendering between packets, input latency or sustained server performance.
+
+All nine boots used Temurin 25.0.5.1+2, the master Legacy 4.1.85 baseline (`2652256865f2f71b0ecdb3aabefd01745f6e04a7eaa85a8ac463fc7588074282`), the wire harness and no additional addons. All three builds of the development plugin matched `95d73c7065c18b0e2234a55623150250ee5cd73b5d3d0b27baebc92a1164b866`. Each server used G1, three active processors and a maximum heap of 1,300 MiB. External account and Paper version checks were unavailable.
+
+| Native Paper build | Wire checks installed / removed / restored | Open chest checkpoints | Ordinary wire maximum ms installed / removed / restored |
+| --- | --- | --- | --- |
+| 26.3 build 273 | 18 / 21 / 21 | 15 / 15 | 17.59 / 23.71 / 10.38 |
+| 26.4 build 71 | 18 / 21 / 21 | 15 / 15 | 17.81 / 13.87 / 14.33 |
+| 26.4.1 build 81 | 18 / 21 / 21 | 15 / 15 | 23.56 / 43.90 / 10.23 |
+
+All nine final merges and the six saved-plus-new crafting checks passed. No count or normalized byte change was observed outside the expected moves. None of the 774 ordinary interaction ticks exceeded 50 ms. Repeat with the exact release candidates. See the [separate load results](#separate-client-jvm-december-21-2026) for longer windows and outliers.
+
+A separate 26.4.1 negative control kept the runtime identical and changed only a disposable client copy. The client ignored the offhand field of player-menu full updates while the chest was open. It passed the initial checkpoint and stopped on the first French switch with `mixed display components` before any merge. The log checker separately rejected modified 26.4 and 26.4.1 logs with a wrong count, an omitted creative checkpoint or a missing final merge.
