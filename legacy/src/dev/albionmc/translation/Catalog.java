@@ -153,7 +153,8 @@ final class Catalog extends BukkitRunnable {
             int registered = Slimefun.getRegistry().getAllSlimefunItems().size();
             plugin.getLogger().info("Current registry size: " + registered);
             if (registered != source.size()) plugin.getLogger().warning("Registry and catalog counts differ");
-            if ("26.3".equals(org.bukkit.Bukkit.getMinecraftVersion())) plugin.startViews(source, catalogs);
+            if (Set.of("26.3", "26.4", "26.4.1").contains(org.bukkit.Bukkit.getMinecraftVersion()))
+                plugin.startViews(source, catalogs);
         });
     }
 

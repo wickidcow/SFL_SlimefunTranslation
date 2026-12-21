@@ -10,7 +10,7 @@ import org.bukkit.inventory.ItemStack;
 /** Eight clients observe one inventory. Only server-thread callbacks touch Bukkit state. */
 final class Group {
     private static final int CLIENTS = 8;
-    private static final int ROUNDS = 240;
+    private static final int ROUNDS = Integer.getInteger("sft.rounds", 240);
     private final WirePlugin plugin;
     private final ItemStack template;
     private final boolean active;
@@ -20,6 +20,7 @@ final class Group {
     private final byte[][] inventories = new byte[CLIENTS][];
 
     Group(WirePlugin plugin, ItemStack template, boolean active) {
+        if (ROUNDS < 1 || ROUNDS > 72000) throw new IllegalArgumentException("Invalid snapshot count");
         this.plugin = plugin;
         this.template = template;
         this.active = active;

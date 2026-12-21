@@ -12,3 +12,9 @@ javac -proc:none -cp "${NETWORKS_JAR:-}:${QUICKSHOP_JAR:-}:$PAPER_JAR:$LEGACY_JA
 printf 'paperweight-mappings-namespace: mojang\n' > "$out/manifest"
 mkdir -p ../build
 jar cfm ../build/TranslationWireTest.jar "$out/manifest" -C "$out" test plugin.yml
+if [[ ${2:-} == payments ]]; then
+    : "${VAULT_JAR:?}"
+    mkdir "$out/ledger"
+    javac -proc:none -cp "$VAULT_JAR:$PAPER_JAR:$(find "$PAPER_LIBS" -name '*.jar' | paste -sd: -)" -d "$out/ledger" ledger/Ledger.java
+    jar cfm ../build/SftTestLedger.jar "$out/manifest" -C "$out/ledger" test -C ledger plugin.yml
+fi

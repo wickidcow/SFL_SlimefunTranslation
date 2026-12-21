@@ -1,0 +1,72 @@
+"""Validate native wire, payment or load logs from separate disposable JVM boots."""
+import argparse
+from pathlib import Path
+import re
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("suite", choices=["native", "payments", "load"])
+parser.add_argument("version", choices=["26.3", "26.4", "26.4.1"])
+parser.add_argument("logs", nargs="+", type=Path)
+args = parser.parse_args()
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def once(regex):
+    hits = re.findall(regex, data, re.M)
+    require(len(hits) == 1, f"{log}: expected once {regex}, found {len(hits)}")
+    return hits[0]
+
+
+require(len(set(p.resolve() for p in args.logs)) == len(args.logs), "Repeated log")
+modes = [False, True] if args.suite == "load" else [True, False, True]
+require(len(args.logs) == len(modes), f"Required Translation states in order: {modes}")
+for index, (log, enabled) in enumerate(zip(args.logs, modes)):
+    data = log.read_text(encoding="utf-8", errors="replace")
+    once(r"Loading Paper [^\n]+ for Minecraft " + re.escape(args.version) + r"\s*$")
+    once(r"Stopping server$")
+    once("All RegionFile I/O tasks to complete")
+    clients = [f"SftLoad{i}" for i in range(8)] if args.suite == "load" else ["SftWireTest"]
+    for client in clients:
+        once("WIRE LOGIN " + client + "$")
+    if enabled:
+        once(r"English inventory overrides ready: [1-9]\d*, catalogs [1-9]\d*")
+    for bad in ("WIRE FAIL", "STORAGE FAIL", "Inventory rendering disabled", "Error occurred while enabling",
+                "Error occurred while disabling", "generated an exception", "OutOfMemoryError", "NoSuchMethodError"):
+        require(bad not in data, f"{log}: {bad}")
+    require(data.count("Enabling SlimefunLegacyTranslation v") == int(enabled), f"{log}: wrong activation")
+    state = str(enabled).lower()
+    ticks, p95, maximum, over = once(r"WIRE ticks=(\d+) p95ms=([\d.]+).*? maxms=([\d.]+) over50ms=(\d+)")
+    if args.suite == "native":
+        once("WIRE COMPLETE translation=" + state)
+        tests = ["blocked recipe", "craft", "deposit", "shift craft merge", "shift to storage",
+                 "left drag", "right drag", "merge", "holding before mode change", "creative holding",
+                 "survival restored"]
+        for i in range(3):
+            tests.extend([f"creative echo {i}", f"survival {i}"])
+        if index:
+            tests.extend(["persisted inventory", "persisted merge", "old plus newly crafted"])
+        for test in tests:
+            once("WIRE PASS " + test + "$")
+    elif args.suite == "payments":
+        once("STORAGE COMPLETE translation=" + state)
+        once("VAULT purchase PASS buyer=7 seller=3 stock=5 received=3 decline=unfunded")
+        once("VAULT sale PASS buyer=10 seller=0 stock=8")
+        once("STORAGE PASS paid goods")
+        once("STORAGE PASS shop inventory")
+        once("STORAGE VERIFIED shop restart=" + str(index > 0).lower())
+    else:
+        frames, stacks = once("GROUP PASS translation=" + state + r" clients=8 contested=10 snapshots=(\d+) stacks=(\d+)")
+        elapsed = int(once(r"WIRE ticks=.* elapsedMs=(\d+) "))
+        once("Measured ticks 3600$")
+        p99 = once(r"WIRE ticks=.* p99ms=([\d.]+) ")
+        print(f"{log.name} elapsed={elapsed} ms p99={p99} ms")
+        require(int(frames) >= 28800 and int(stacks) == int(frames) * 54 and elapsed >= 179000,
+                f"{log}: incomplete sustained sample")
+        if index:
+            require(frames == reference, "Mismatched load sizes")
+        reference = frames
+    print(f"{log.name} functional PASS, ticks={ticks} p95={p95} ms max={maximum} ms over50={over}")

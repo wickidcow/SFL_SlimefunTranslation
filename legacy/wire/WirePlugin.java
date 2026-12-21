@@ -23,10 +23,15 @@ public final class WirePlugin extends JavaPlugin implements Listener {
             event.getPlayer().addAttachment(this, "sft.inventory", true);
     }
     private final List<Double> ticks = new ArrayList<>();
+    private long start;
     boolean measuring;
     @EventHandler
     public void tick(com.destroystokyo.paper.event.server.ServerTickEndEvent event) {
-        if (measuring) ticks.add(event.getTickDuration());
+        if (measuring) {
+            if (ticks.isEmpty()) start = System.nanoTime();
+            ticks.add(event.getTickDuration());
+            if (ticks.size() % 1200 == 0) getLogger().info("Measured ticks " + ticks.size());
+        }
     }
 
     @Override public void onEnable() {
@@ -64,8 +69,10 @@ public final class WirePlugin extends JavaPlugin implements Listener {
     void reportTicks() {
         measuring = false;
         if (ticks.isEmpty()) throw new IllegalStateException("No tick samples");
+        long elapsed = System.nanoTime() - start;
         Collections.sort(ticks);
         getLogger().info("WIRE ticks=" + ticks.size() + " p95ms=" + ticks.get((int)(ticks.size()*0.95))
+                + " p99ms=" + ticks.get((int)(ticks.size()*0.99)) + " elapsedMs=" + elapsed / 1000000
                 + " maxms=" + ticks.getLast() + " over50ms=" + ticks.stream().filter(t -> t > 50).count());
         ticks.clear();
     }

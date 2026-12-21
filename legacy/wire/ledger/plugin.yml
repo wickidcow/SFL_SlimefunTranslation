@@ -1,0 +1,6 @@
+name: SftTestLedger
+main: test.Ledger
+version: '1'
+api-version: '1.21'
+depend: [Vault]
+loadbefore: [QuickShop-Hikari]

@@ -21,6 +21,8 @@ import org.bukkit.inventory.*;
 
 final class Storage {
     private final Wire w;
+    private final boolean payments = Boolean.getBoolean("sft.payments");
+    private static final UUID SELLER = UUID.fromString("97707ad2-8e33-4318-9c6d-40f8e67a1571");
     private final int x = Integer.getInteger("sft.storageX", 2);
     private final boolean resume = Boolean.getBoolean("sft.readback");
     private World world;
@@ -39,7 +41,7 @@ final class Storage {
             s.world.getChunkAt(s.x >> 4, 0).addPluginChunkTicket(wire.plugin);
         });
         int failures = 0;
-        for (String test : List.of("backpack", "cargo", "quantum", "shop")) {
+        for (String test : s.payments ? List.of("shop") : List.of("backpack", "cargo", "quantum", "shop")) {
             try {
                 switch (test) {
                     case "backpack" -> s.backpack();
@@ -192,6 +194,57 @@ final class Storage {
         });
     }
 
+    private void paidTrade() throws Exception {
+        var customer = new Inventory[1];
+        w.main(() -> {
+            var qs = QuickShop.getInstance();
+            var economy = qs.getEconomyManager().provider();
+            check(economy != null && economy.valid() && "SftTestLedger".equals(economy.providerName())
+                    && "BuiltIn-Vault".equals(economy.name()), "requires isolated Vault ledger");
+            var manager = qs.getShopManager();
+            var actor = QUserImpl.createFullFilled(w.player);
+            var owner = shop.getOwner();
+            var dimension = world.getName();
+            customer[0] = Bukkit.createInventory(null, 9);
+            var view = new BukkitInventoryWrapper(customer[0]);
+            var info = new com.ghostchu.quickshop.shop.SimpleInfo(shop.getLocation(),
+                    com.ghostchu.quickshop.api.shop.ShopAction.PURCHASE_BUY, shop.getItem(), null, shop, false);
+            check(!manager.actionSelling(w.player, view, economy, info, shop, 3)
+                    && customer[0].isEmpty(), "unfunded purchase");
+            w.validate(inv.getItem(0), 8, "unfunded stock");
+            check(economy.balance(actor, dimension, null).signum() == 0
+                    && economy.balance(owner, dimension, null).signum() == 0, "unfunded balances");
+            check(economy.deposit(actor, dimension, null, java.math.BigDecimal.TEN), "fund test buyer");
+            check(manager.actionSelling(w.player, view, economy, info, shop, 3), "purchase");
+            w.validate(inv.getItem(0), 5, "paid stock");
+            w.validate(customer[0].getItem(0), 3, "paid purchase");
+            check(economy.balance(actor, dimension, null).doubleValue() == 7.0
+                    && economy.balance(owner, dimension, null).doubleValue() == 3.0, "purchase balances");
+            w.getLogger().info("VAULT purchase PASS buyer=7 seller=3 stock=5 received=3 decline=unfunded");
+        });
+        w.roundTrip(customer[0], 3, "paid goods");
+        w.main(() -> {
+            var qs = QuickShop.getInstance();
+            var economy = qs.getEconomyManager().provider();
+            var actor = QUserImpl.createFullFilled(w.player);
+            var original = shop.shopType();
+            try {
+                shop.shopType(qs.getShopManager().shopTypeOrDefault("BUYING"));
+                var info = new com.ghostchu.quickshop.shop.SimpleInfo(shop.getLocation(),
+                        com.ghostchu.quickshop.api.shop.ShopAction.PURCHASE_SELL, shop.getItem(), null, shop, false);
+                check(qs.getShopManager().actionBuying(w.player, new BukkitInventoryWrapper(customer[0]),
+                        economy, info, shop, 3), "sell back");
+            } finally {
+                shop.shopType(original);
+            }
+            check(economy.balance(actor, world.getName(), null).doubleValue() == 10.0
+                    && economy.balance(shop.getOwner(), world.getName(), null).signum() == 0, "sell balances");
+            check(customer[0].isEmpty(), "inventory after sale");
+            w.validate(inv.getItem(0), 8, "stock after sale");
+            w.getLogger().info("VAULT sale PASS buyer=10 seller=0 stock=8");
+        });
+    }
+
     private void shop() throws Exception {
         w.main(() -> {
             var qs = QuickShop.getInstance();
@@ -204,7 +257,8 @@ final class Storage {
                 var provider = qs.getInventoryWrapperManager();
                 var link = provider.mklink(wrapper);
                 shop = new ContainerShop(qs, -1L, block(9).getLocation(), 1.0, stack(1),
-                        QUserImpl.createFullFilled(w.player), false, manager.shopTypeOrDefault("SELLING"),
+                        payments ? QUserImpl.createFullFilled(SELLER, "SftMerchant", false)
+                                : QUserImpl.createFullFilled(w.player), false, manager.shopTypeOrDefault("SELLING"),
                         manager.shopStateOrDefault("normal"), new HashMap<>(), null, true, null,
                         qs.getInventoryWrapperRegistry().find(provider), link, "Wire",
                         new HashMap<>(), new com.ghostchu.quickshop.economy.QSBenefitProvider(), new SimpleShopInventoryCountCache());
@@ -234,6 +288,7 @@ final class Storage {
             shop.add(stack(1), 3);
             w.validate(inv.getItem(0), 8, "shop restock");
         });
+        if (payments) paidTrade();
         w.roundTrip(inv, 8, "shop inventory");
         w.main(() -> w.validate(shop.getItem(), 1, "listing after"));
     }

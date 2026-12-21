@@ -14,7 +14,7 @@ import static net.minecraft.core.component.DataComponents.*;
 
 /** One outbound handler per connection. Never consult Bukkit or inventories on Netty. */
 final class InventoryView extends ChannelOutboundHandlerAdapter {
-    record Rule(Item type, Component original, Component name, List<Component> before, List<Component> after) {
+    record Rule(Item type, Component original, Component name, List<Component> before, ItemLore replacement) {
         static Rule build(ItemStack base, String name, List<String> lore) {
             Component original = base.get(CUSTOM_NAME);
             if (original == null || name.isBlank() || name.length() > 256 || lore.size() > 64
@@ -24,7 +24,8 @@ final class InventoryView extends ChannelOutboundHandlerAdapter {
             for (int i = 0; i < lore.size(); i++) {
                 after.add(i < before.size() ? replace(before.get(i), lore.get(i)) : Component.literal(lore.get(i)));
             }
-            return new Rule(base.getItem(), original, replace(original, name), List.copyOf(before), List.copyOf(after));
+            return new Rule(base.getItem(), original, replace(original, name), List.copyOf(before),
+                    before.equals(after) ? null : new ItemLore(List.copyOf(after)));
         }
 
         private static Component replace(Component source, String text) {
@@ -33,25 +34,29 @@ final class InventoryView extends ChannelOutboundHandlerAdapter {
 
         ItemStack apply(ItemStack input) {
             if (input.getItem() != type || !original.equals(input.get(CUSTOM_NAME))) return input;
-            var lines = input.getOrDefault(LORE, ItemLore.EMPTY).lines();
-            List<Component> updated = null;
-            if (!before.equals(after)) {
+            // Reuse only the compiled text. Stacks and per-item lore stay isolated.
+            ItemLore updated = null;
+            if (replacement != null) {
+                var lines = input.getOrDefault(LORE, ItemLore.EMPTY).lines();
                 if (lines.equals(before)) {
-                    updated = after;
-                } else if (before.size() == after.size() && lines.size() >= before.size()) {
+                    updated = replacement;
+                } else if (before.size() == replacement.lines().size() && lines.size() >= before.size()) {
+                    var after = replacement.lines();
+                    List<Component> partial = null;
                     // Preserve charge, counters and third-party lines verbatim.
                     for (int i = 0; i < before.size(); i++) {
                         if (before.get(i).equals(lines.get(i)) && !before.get(i).equals(after.get(i))) {
-                            if (updated == null) updated = new ArrayList<>(lines);
-                            updated.set(i, after.get(i));
+                            if (partial == null) partial = new ArrayList<>(lines);
+                            partial.set(i, after.get(i));
                         }
                     }
+                    if (partial != null) updated = new ItemLore(partial);
                 }
             }
             if (updated == null && name == original) return input;
             ItemStack copy = input.copy();
             if (name != original) copy.set(CUSTOM_NAME, name);
-            if (updated != null) copy.set(LORE, new ItemLore(updated));
+            if (updated != null) copy.set(LORE, updated);
             return copy;
         }
     }
